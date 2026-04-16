@@ -182,7 +182,7 @@ async function installDependencies() {
     console.log("-> Installing npm dependencies in ./host...");
     return new Promise((resolve, reject) => {
         const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-        const npm = spawn(npmCmd, ['install'], { cwd: hostDir, stdio: 'inherit' });
+        const npm = spawn(npmCmd, ['install'], { cwd: hostDir, stdio: 'inherit', shell: true });
         npm.on('close', (code) => {
             if (code !== 0) {
                 reject(new Error(`[FATAL] npm install failed with code ${code}`));
@@ -236,7 +236,8 @@ function igniteHost() {
         const nForge = spawn(npmCmd, ['start'], {
             cwd: hostDir,
             detached: true,
-            stdio: 'ignore'
+            stdio: 'ignore',
+            shell: true
         });
         
         nForge.unref();
