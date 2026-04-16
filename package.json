@@ -1,0 +1,11 @@
+{
+  "name": "nforge-seed",
+  "version": "0.0.1",
+  "description": "The Seed. Instantiates the full stand-alone nForge Electron architecture.",
+  "main": "genesis.js",
+  "scripts": {
+    "start": "node genesis.js"
+  },
+  "author": "",
+  "license": "ISC"
+}
