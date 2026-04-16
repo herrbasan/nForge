@@ -1,60 +1,84 @@
-const { ipcRenderer } = require("electron");
-const { GatewayClient } = require("../chat-sdk/js/client-sdk.js");
+const { ipcRenderer } = window.require("electron");
+import { GatewayClient } from "../chat-sdk/js/client-sdk.js";
 
 const consoleDiv = document.getElementById("matrix-console");
 const inputField = document.getElementById("command-input");
 const transmitBtn = document.getElementById("btn-transmit");
 
-function appendMessage(text, role) {
+function appendMessage(role) {
     const msg = document.createElement("div");
     msg.className = `msg ${role}`;
-    msg.textContent = text;
     consoleDiv.appendChild(msg);
     consoleDiv.scrollTop = consoleDiv.scrollHeight;
     return msg;
 }
 
-// Initialize GatewayClient logic. Note client-sdk might have specifics, wrap inside async.
+function appendHumanMessage(text) {
+    const msg = appendMessage("human");
+    msg.textContent = text;
+}
+
+function createSwarmMarkdownBubble() {
+    const msg = appendMessage("swarm");
+    const nuiMd = document.createElement("nui-markdown");
+    msg.appendChild(nuiMd);
+    nuiMd.beginStream();
+    return {
+        msgElement: msg,
+        markdownElement: nuiMd,
+        append: (text) => {
+            nuiMd.appendChunk(text);
+            consoleDiv.scrollTop = consoleDiv.scrollHeight;
+        },
+        finish: () => {
+            nuiMd.endStream();
+        }
+    };
+}
+
+function appendSystemMessage(text) {
+    const msg = appendMessage("system");
+    msg.textContent = text;
+}
+
 async function initSwarm() {
     try {
-        appendMessage("Swarm Client SDK linked.", "system");
+        appendSystemMessage("Swarm Client SDK linked via ESM.");
 
-        // Assuming GatewayClient exposes connect method targeting 192.168.0.100:3400
-        const client = new GatewayClient("http://192.168.0.100:3400"); // Phase A config
+        // We use the GatewayClient natively for WebSockets!
+        const client = new GatewayClient({ baseUrl: "http://192.168.0.100:3400" });
 
-        appendMessage("Gateway Client initialized. Awaiting user input.", "system");
+        appendSystemMessage("Gateway Websocket/REST Client initialized. Awaiting user input.");
 
         const sendPayload = async () => {
             const val = inputField.value.trim();
             if (!val) return;
-            
-            appendMessage(val, "human");
+
+            appendHumanMessage(val);
             inputField.value = "";
             inputField.disabled = true;
-            
-            const swarmResponseBubble = appendMessage("Thinking...", "swarm");
+
+            const bubble = createSwarmMarkdownBubble();
 
             try {
-                // Manual JSON-RPC or SDK request
-                const response = await fetch("http://192.168.0.100:3400/v1/chat/completions", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        model: "qwen-chat", // Defaulting to highest primary reasoning
-                        messages: [{ role: "user", content: val }],
-                        temperature: 0.2
-                    })
+                // Perform a streaming request using the SDK
+                const stream = client.streamChatIterable({
+                    model: "qwen-chat",
+                    messages: [{ role: "user", content: val }],
+                    temperature: 0.2
                 });
 
-                if (!response.ok) throw new Error("Network Response Code: " + response.status);
-                
-                const data = await response.json();
-                swarmResponseBubble.textContent = data.choices[0].message.content;
+                for await (const chunk of stream) {
+                    if (chunk.type === 'delta') {
+                        bubble.append(chunk.content);
+                    }
+                }
             } catch (err) {
-                swarmResponseBubble.textContent = "[Error: " + err.message + "]";
-                swarmResponseBubble.style.borderColor = "red";
-                swarmResponseBubble.style.color = "red";
+                bubble.msgElement.style.borderColor = "red";
+                bubble.msgElement.style.color = "red";
+                bubble.markdownElement.innerHTML = `**[Error]** ${err.message}`;
             } finally {
+                bubble.finish();
                 inputField.disabled = false;
                 inputField.focus();
             }
@@ -66,9 +90,4 @@ async function initSwarm() {
         });
 
     } catch(err) {
-        appendMessage("Critical Initialization Failure: " + err.message, "system");
-    }
-}
-
-document.addEventListener("DOMContentLoaded", initSwarm);
-
+        appendSystemMessage("Critical Initialization Failure: " + err.message);

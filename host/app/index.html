@@ -4,37 +4,88 @@
     <meta charset="UTF-8">
     <title>nForge Matrix</title>
     <!-- 1. The Face (Web Components Core) -->
-    <script src="./NUI/nui.js"></script>
+    <script type="module" src="./NUI/nui.js"></script>
     <style>
-        body { background-color: #0b0c10; color: #c5c6c7; font-family: "Segoe UI", sans-serif; margin: 0; padding: 20px; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
-        h1 { color: #66fcf1; margin-bottom: 0; }
-        p { margin-top: 5px; color: #45a29e; }
-        #matrix-console { flex-grow: 1; border: 1px solid #45a29e; background: #1f2833; overflow-y: auto; padding: 15px; margin-top: 15px; display: flex; flex-direction: column; gap: 10px; }
-        .msg { padding: 10px; border-radius: 4px; max-width: 80%; line-height: 1.4; }
-        .msg.human { align-self: flex-end; background: #45a29e; color: #0b0c10; }
-        .msg.swarm { align-self: flex-start; border: 1px solid #66fcf1; color: #66fcf1; }
-        .msg.system { align-self: center; font-size: 0.85em; opacity: 0.7; }
-        #input-bar { display: flex; margin-top: 10px; gap: 10px; }
-        input { flex-grow: 1; padding: 12px; background: #0b0c10; border: 1px solid #c5c6c7; color: #fff; font-family: monospace; outline: none; }
-        input:focus { border-color: #66fcf1; }
-        button { padding: 12px 24px; background: #66fcf1; border: none; color: #0b0c10; font-weight: bold; cursor: pointer; }
-        button:hover { background: #45a29e; }
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--nui-color-bg); color: var(--nui-color-text); }
+        
+        /* The main chat log area */
+        #matrix-console {
+            flex-grow: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: var(--nui-space-lg);
+            padding: var(--nui-space-lg);
+            background: var(--nui-color-bg);
+            /* Scroll snap to bottom implicitly by scrolling down */
+        }
+        
+        .msg {
+            max-width: 85%;
+            font-size: var(--nui-font-size);
+            line-height: var(--nui-line-height);
+        }
+        
+        .msg.human {
+            align-self: flex-end;
+            background: var(--nui-color-surface-raised);
+            border-radius: var(--nui-radius-lg);
+            padding: var(--nui-space-md) var(--nui-space-lg);
+            color: var(--nui-color-text);
+            border: 1px solid var(--nui-color-border);
+        }
+        
+        .msg.swarm {
+            align-self: flex-start;
+            padding: var(--nui-space-md) var(--nui-space-lg);
+            color: var(--nui-color-text);
+            width: 100%;
+            /* For nui-markdown to look good */
+        }
+        
+        .msg.system {
+            align-self: center;
+            font-size: var(--nui-font-size-sm);
+            color: var(--nui-color-text-muted);
+        }
+        
+        #input-bar {
+            display: flex;
+            gap: var(--nui-space-md);
+            padding: var(--nui-space-md);
+            background: var(--nui-color-surface);
+            border-top: 1px solid var(--nui-color-border);
+            align-items: center;
+        }
+        
+        #input-bar nui-input {
+            flex-grow: 1;
+        }
     </style>
 </head>
 <body>
-    <h1>nForge Interface</h1>
-    <p>Phase 2: True Self-Modification. The Brain and Face are wired.</p>
-    
-    <div id="matrix-console">
-        <div class="msg system">Initializing Swarm Connection... Waiting for Client SDK.</div>
-    </div>
-    
-    <div id="input-bar">
-        <input type="text" id="command-input" placeholder=">> Human Input Sequence" autocomplete="off" autofocus>
-        <button id="btn-transmit">Transmit</button>
-    </div>
-
-    <!-- 2. The Logic -->
-    <script src="./js/renderer.js"></script>
-</body>
-</html>
+    <nui-app>
+        <nui-app-header>
+            <header>
+                <h1>nForge Interface</h1>
+                <p>Phase 2: True Self-Modification. The Brain and Face are wired.</p>
+            </header>
+        </nui-app-header>
+        
+        <nui-content>
+            <main style="display: flex; flex-direction: column; height: 100%;">
+                <div id="matrix-console">
+                    <div class="msg system">Initializing Swarm Connection... Waiting for Client SDK.</div>
+                </div>
+                
+                <div id="input-bar">
+                    <nui-input>
+                        <input type="text" id="command-input" placeholder=">> Human Input Sequence" autocomplete="off" autofocus>
+                    </nui-input>
+                    <nui-button variant="primary">
+                        <button id="btn-transmit">Transmit</button>
+                    </nui-button>
+                </div>
+            </main>
+        </nui-content>
+    </nui-app>
