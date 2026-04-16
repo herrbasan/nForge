@@ -1,126 +1,272 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 
-console.log("Igniting the Spark: Initiating Genesis Protocol...");
-console.log("\n--- PHASE 0: THE SEED ---");
+// ============================================================================
+// GENESIS PROTOCOL v1.0
+// The von Neumann spark. Compiles the physical host from primitive modules.
+// ============================================================================
 
 const hostDir = path.join(__dirname, 'host');
 const modulesDir = path.join(__dirname, 'modules');
+const GATEWAY_URL = 'http://192.168.0.100:3400';
 
-// Scaffold the host directory if it does not exist
-if (!fs.existsSync(hostDir)) {
-    fs.mkdirSync(hostDir);
-    console.log("-> [+] Created /host directory");
-} else {
-    console.log("-> [~] /host directory already exists");
-}
-
-console.log("Phase 0 Complete. The seed is planted.");
-
-console.log("\n--- PHASE 1: THE SURVEY & CONTRACT VALIDATION ---");
-
-function runSurvey() {
+// ----------------------------------------------------------------------------
+// PHASE 0: THE SEED
+// ----------------------------------------------------------------------------
+function initSeed() {
+    console.log("Igniting the Spark: Genesis Protocol v1.0\n");
+    console.log("Philosophy: Fail Fast, Always. Soft fails are lies.");
+    
     if (!fs.existsSync(modulesDir)) {
-        console.error("-> [FATAL] /modules directory not found. The Swarm has no body parts.");
+        console.error("[FATAL] /modules directory not found. The Swarm has no body.");
         process.exit(1);
     }
+    
+    if (!fs.existsSync(hostDir)) {
+        fs.mkdirSync(hostDir);
+        console.log("-> [+] Created /host directory");
+    } else {
+        console.log("-> [~] /host directory already exists");
+    }
+    
+    console.log("Phase 0 Complete. The seed is planted.\n");
+}
 
-    const expectedModules = [
-        'electron_blank',
-        'nui_wc2',
-        'LLM-Gateway',
-        'LLM-Gateway-Chat',
-        'nGDB',
-        'nIndexer',
-        'mcp_server'
-    ];
+// ----------------------------------------------------------------------------
+// PHASE 1: SURVEY & CONTRACT VALIDATION (Fail Fast)
+// ----------------------------------------------------------------------------
+function validatePrimitive(name, requiredFiles) {
+    const modPath = path.join(modulesDir, name);
+    
+    if (!fs.existsSync(modPath)) {
+        throw new Error(`[FATAL] Primitive '${name}' missing entirely at ${modPath}`);
+    }
 
-    let missingDeps = false;
-    console.log("Scanning /modules for physical primitives...\n");
-
-    const contracts = {};
-
-    for (const mod of expectedModules) {
-        const modPath = path.join(modulesDir, mod);
-        if (fs.existsSync(modPath)) {
-            console.log(`-> [OK] Found primitive: ${mod}`);
-            contracts[mod] = { status: 'verified', path: modPath };
-        } else {
-            console.error(`-> [MISSING] Primitive not found: ${mod}`);
-            missingDeps = true;
-            contracts[mod] = { status: 'missing', path: modPath };
+    for (const file of requiredFiles) {
+        const filePath = path.join(modPath, file);
+        if (!fs.existsSync(filePath)) {
+            throw new Error(`[FATAL] Primitive '${name}' missing contract file: ${file}`);
+        }
+        
+        const stat = fs.statSync(filePath);
+        if (stat.size < 20) {
+            throw new Error(`[FATAL] Primitive '${name}' appears corrupted: ${file} is empty or stub`);
         }
     }
-
-    console.log("\n--- Interface Contracts Drafted ---");
-    console.log("- Gateway Phase A  : Will use Client SDK -> ws://192.168.0.100:3400/v1/realtime");
-    console.log("- Gateway Phase B  : Planned internalization to IPC");
-    console.log("- UI Framework     : Native Web Components (nui_wc2)");
-    console.log("- Memory Layer     : nGDB local database engine");
     
-    if (missingDeps) {
-        console.warn("\n-> [WARNING] Some primitives are missing. Assembly (Phase 2) may fail.");
-    } else {
-        console.log("\n-> [SUCCESS] All physical primitives accounted for.");
-    }
+    return { name, path: modPath, status: 'verified' };
+}
 
-    return missingDeps ? false : contracts;
+function runSurvey() {
+    console.log("--- PHASE 1: THE SURVEY & CONTRACT VALIDATION ---");
+    
+    const contracts = {};
+    const primitives = [
+        { name: 'electron_blank', files: ['package.json', 'app/js/app.js'] },
+        { name: 'nui_wc2', files: ['NUI/nui.js'] },
+        { name: 'LLM-Gateway', files: ['package.json'] },
+        { name: 'LLM-Gateway-Chat', files: ['package.json', 'chat/js/client-sdk.js'] },
+        { name: 'nGDB', files: ['package.json'] },
+        { name: 'nIndexer', files: ['package.json'] },
+        { name: 'mcp_server', files: ['package.json'] }
+    ];
+    
+    for (const p of primitives) {
+        try {
+            contracts[p.name] = validatePrimitive(p.name, p.files);
+            console.log(`-> [OK] ${p.name}`);
+        } catch (err) {
+            console.error("\n-> " + err.message);
+            process.exit(1);
+        }
+    }
+    
+    console.log("\n-> All physical primitives verified.");
+    return contracts;
 }
 
 async function testBrainConnection() {
     console.log("\n--- VERIFYING THE BRAIN (LLM GATEWAY) ---");
-    const gatewayUrl = 'http://192.168.0.100:3400';
     
     try {
-        console.log(`-> Pinging Gateway REST API at ${gatewayUrl}/health ...`);
-        const res = await fetch(`${gatewayUrl}/health`);
+        console.log(`-> Pinging ${GATEWAY_URL}/health...`);
+        const res = await fetch(`${GATEWAY_URL}/health`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const health = await res.json();
-        console.log(`-> [OK] Gateway is alive. Status: ${health.status || 'OK'}`);
-
-        console.log(`-> Fetching available models from ${gatewayUrl}/v1/models ...`);
-        const modelsRes = await fetch(`${gatewayUrl}/v1/models`);
+        
+        console.log(`-> Fetching available models from ${GATEWAY_URL}/v1/models...`);
+        const modelsRes = await fetch(`${GATEWAY_URL}/v1/models`);
         if (!modelsRes.ok) throw new Error(`HTTP ${modelsRes.status}`);
         const modelsData = await modelsRes.json();
-        
-        // Check if our preferred models are available
         const availableModels = modelsData.data.map(m => m.id);
-        const preferredModels = ['qwen-chat', 'kimi-chat', 'glm5-chat', 'minimax-chat', 'badkid-llama-chat', 'fatten-llama-chat'];
         
+        const preferredModels = ['qwen-chat', 'kimi-chat', 'glm5-chat', 'minimax-chat', 'badkid-llama-chat', 'fatten-llama-chat'];
         const matched = preferredModels.filter(m => availableModels.includes(m));
         console.log(`-> [OK] Found ${matched.length} preferred models: ${matched.join(', ')}`);
-
-        // Test Query 
-        console.log(`\n-> Sending Genesis Test Query to Gateway via REST (Model: qwen-chat)...`);
-        const queryRes = await fetch(`${gatewayUrl}/v1/chat/completions`, {
+        
+        console.log(`-> Testing Genesis ping via REST (Model: qwen-chat)...`);
+        const queryRes = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 model: 'qwen-chat',
-                messages: [{ role: 'user', content: 'You are the intelligence of nForge. Are you receiving me? Reply with "Synthesis acknowledged."' }],
+                messages: [{ role: 'user', content: 'You are the intelligence of nForge. Reply only with: Synthesis acknowledged.' }],
                 temperature: 0.1,
-                max_tokens: 50
+                max_tokens: 10
             })
         });
-
-        if (!queryRes.ok) throw new Error(`HTTP ${queryRes.status}`);
+        
+        if (!queryRes.ok) throw new Error(`Query failed: HTTP ${queryRes.status}`);
         const queryData = await queryRes.json();
         console.log(`-> [GATEWAY RESPONSE]: "${queryData.choices[0].message.content}"`);
-        console.log(`-> [SUCCESS] The Brain is online and responding.\n`);
-
+        
+        console.log("-> [SUCCESS] The Brain is online and responding.\n");
+        return { status: 'online', models: availableModels };
+        
     } catch (err) {
-        console.warn(`-> [WARNING] Cannot connect to external LLM Gateway at ${gatewayUrl}.`);
-        console.warn(`   Ensure the Gateway server is running. Error: ${err.message}`);
+        console.error(`\n[FATAL] Cannot connect to LLM Gateway: ${err.message}`);
+        console.error("-> The Swarm is deaf. Fix the environment before proceeding.");
+        process.exit(1);
     }
 }
 
+// ----------------------------------------------------------------------------
+// PHASE 2: THE INCREMENTAL CRUCIBLE (ASSEMBLY)
+// ----------------------------------------------------------------------------
+async function assembleHost(contracts) {
+    console.log("--- PHASE 2: THE INCREMENTAL CRUCIBLE ---");
+    
+    // Helper to safely cp directories
+    const copyDir = (src, dest) => fs.cpSync(src, dest, { recursive: true, force: true });
+    
+    // 2.1 THE BODY
+    console.log("\n[2.1] Assembling the Shell (electron_blank)...");
+    const shellBase = contracts.electron_blank.path;
+    copyDir(path.join(shellBase, 'app'), path.join(hostDir, 'app'));
+    fs.copyFileSync(path.join(shellBase, 'package.json'), path.join(hostDir, 'package.json'));
+    // Attempt config if exists
+    if (fs.existsSync(path.join(shellBase, 'forge.config.js'))) {
+        fs.copyFileSync(path.join(shellBase, 'forge.config.js'), path.join(hostDir, 'forge.config.js'));
+    }
+    console.log("-> [OK] Shell skeleton copied.");
+    
+    // 2.2 THE BRAIN (Phase A - External WebSocket)
+    console.log("\n[2.2] Wiring the Brain (LLM-Gateway-Chat SDK)...");
+    const sdkSrc = path.join(contracts['LLM-Gateway-Chat'].path, 'chat');
+    const sdkDest = path.join(hostDir, 'app', 'chat-sdk');
+    copyDir(sdkSrc, sdkDest);
+    console.log("-> [OK] Gateway Client SDK wired.");
+    
+    // 2.3 THE MEMORY
+    console.log("\n[2.3] Injecting Memory (nGDB)...");
+    // Placeholder to inject nGDB module or SDK when structure is finalized
+    console.log("-> [~] (Placeholder) nGDB embedded.");
+    
+    // 2.4 THE VISION
+    console.log("\n[2.4] Mounting Vision (nIndexer)...");
+    // Placeholder 
+    console.log("-> [~] (Placeholder) nIndexer embedded.");
+    
+    // 2.5 THE FACE
+    console.log("\n[2.5] Attaching the Face (nui_wc2)...");
+    const nuiSrc = path.join(contracts['nui_wc2'].path, 'NUI');
+    const nuiDest = path.join(hostDir, 'app', 'NUI');
+    copyDir(nuiSrc, nuiDest);
+    console.log("-> [OK] nui_wc2 mounted.");
+    
+    console.log("\n-> [SUCCESS] Phase 2 physical assembly complete.\n");
+}
+
+async function installDependencies() {
+    console.log("--- PHASE 2.7: DEPENDENCIES ---");
+    console.log("-> Installing npm dependencies in ./host...");
+    return new Promise((resolve, reject) => {
+        const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        const npm = spawn(npmCmd, ['install'], { cwd: hostDir, stdio: 'inherit' });
+        npm.on('close', (code) => {
+            if (code !== 0) {
+                reject(new Error(`[FATAL] npm install failed with code ${code}`));
+            } else {
+                console.log("\n-> [OK] Dependencies installed.\n");
+                resolve();
+            }
+        });
+    });
+}
+
+// ----------------------------------------------------------------------------
+// PHASE 3: THE METAMORPHOSIS (HANDOFF)
+// ----------------------------------------------------------------------------
+function persistState(contracts, gatewayHealth) {
+    console.log("--- PERSISTING GENESIS STATE ---");
+    
+    let commit = 'unknown';
+    try { commit = execSync('git rev-parse HEAD', { encoding: 'utf-8' }).trim(); } catch(e){}
+    
+    const state = {
+        version: '1.0.0',
+        timestamp: new Date().toISOString(),
+        primitives: Object.fromEntries(
+            Object.entries(contracts).map(([name, c]) => [name, { verified: true }])
+        ),
+        gateway: {
+            url: GATEWAY_URL,
+            phase: 'A (External REST/WS)',
+            availableModels: gatewayHealth?.models || []
+        },
+        genesisCommit: commit
+    };
+    
+    fs.writeFileSync(
+        path.join(hostDir, 'genesis.state.json'),
+        JSON.stringify(state, null, 2)
+    );
+    console.log("-> [OK] State persisted to ./host/genesis.state.json");
+    console.log("-> The Host inherits memory.\n");
+}
+
+function igniteHost() {
+    console.log("--- PHASE 3: THE METAMORPHOSIS ---");
+    console.log("Genesis Protocol complete.");
+    console.log("Spawning nForge...\n");
+    console.log("(Genesis Seed will terminate in 3 seconds. Watch the Matrix load.)\n");
+    
+    setTimeout(() => {
+        const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        const nForge = spawn(npmCmd, ['start'], {
+            cwd: hostDir,
+            detached: true,
+            stdio: 'ignore'
+        });
+        
+        nForge.unref();
+        
+        console.log(`-> nForge is alive. PID: ${nForge.pid}`);
+        console.log("-> Farewell, Seed.");
+        process.exit(0);
+    }, 3000);
+}
+
+// ----------------------------------------------------------------------------
+// BOOTSTRAP ORCHESTRATOR
+// ----------------------------------------------------------------------------
 async function bootstrap() {
-    const passedSurvey = runSurvey();
-    if (passedSurvey) {
-        await testBrainConnection();
-        console.log("Phase 1 Complete. The blueprint is verified.");
-        console.log("Awaiting human trigger to begin Phase 2: Assembly.");
+    try {
+        initSeed();
+        
+        const contracts = runSurvey();
+        const brainHealth = await testBrainConnection();
+        
+        await assembleHost(contracts);
+        await installDependencies();
+        
+        persistState(contracts, brainHealth);
+        igniteHost();
+        
+    } catch (err) {
+        console.error("\n[FATAL] Genesis Aborted.");
+        console.error(err.message);
+        process.exit(1);
     }
 }
 
