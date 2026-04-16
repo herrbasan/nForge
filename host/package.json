@@ -1,0 +1,44 @@
+{
+  "name": "electron_blank",
+  "version": "1.0.2",
+  "description": "Blank Electron Project",
+  "main": "app/js/app.js",
+  "scripts": {
+    "start": "electron-forge start",
+    "package": "electron-forge package",
+    "dist": "electron-builder",
+    "make": "electron-forge make",
+    "update-modules": "node scripts/update-modules.js",
+    "push-release": "node scripts/push-release.js",
+    "postinstall": "echo 'Project ready. Run npm start to begin.'"
+  },
+  "build": {
+    "appId": "com.raum.blank",
+    "win": {
+      "target": [
+        "portable"
+      ]
+    },
+    "portable": {
+      "artifactName": "blank.exe",
+      "useZip": true
+    },
+    "files": [
+      "!data",
+      "!dist"
+    ]
+  },
+  "author": "David Renelt",
+  "license": "MIT",
+  "dependencies": {
+    "electron-squirrel-startup": "^1.0.0"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "^7.11.1",
+    "@electron-forge/maker-deb": "^7.11.1",
+    "@electron-forge/maker-rpm": "^7.11.1",
+    "@electron-forge/maker-squirrel": "^7.11.1",
+    "@electron-forge/maker-zip": "^7.11.1",
+    "electron": "^41.1.1"
+  }
+}
