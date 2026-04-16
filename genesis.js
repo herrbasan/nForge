@@ -148,7 +148,54 @@ async function assembleHost(contracts) {
     if (fs.existsSync(path.join(shellBase, 'forge.config.js'))) {
         fs.copyFileSync(path.join(shellBase, 'forge.config.js'), path.join(hostDir, 'forge.config.js'));
     }
-    console.log("-> [OK] Shell skeleton copied.");
+    
+    // Purify app.js: The original electron_blank has an external helper dependency we must strip.
+    // The Bible demands "full Node.js access in the renderer via nodeIntegration: true".
+    const appJsPath = path.join(hostDir, 'app', 'js', 'app.js');
+    const pureAppJs = `
+const { app, BrowserWindow, ipcMain } = require('electron');
+const path = require('path');
+
+// The Swarm writes raw, deterministic execution paths. No external helpers.
+function createWindow() {
+    const win = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        webPreferences: {
+            nodeIntegration: true,
+            contextIsolation: false
+        }
+    });
+
+    win.loadFile(path.join(__dirname, '..', 'index.html'));
+    
+    // Setup IPC Bridge for Phase B Internalization
+    ipcMain.handle('gateway:send', async (event, payload) => {
+        return { status: 'phase_a_placeholder' };
+    });
+    
+    ipcMain.handle('ngdb:query', async (event, query) => {
+        // const nGDB = require('../lib/nGDB');
+        // return nGDB.query(query);
+        return { status: 'not_implemented' };
+    });
+}
+
+app.whenReady().then(() => {
+    createWindow();
+    
+    app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+});
+
+app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+});
+`;
+    fs.writeFileSync(appJsPath, pureAppJs);
+    
+    console.log("-> [OK] Shell skeleton copied and purified.");
     
     // 2.2 THE BRAIN (Phase A - External WebSocket)
     console.log("\n[2.2] Wiring the Brain (LLM-Gateway-Chat SDK)...");
