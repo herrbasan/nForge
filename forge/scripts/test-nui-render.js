@@ -1,0 +1,27 @@
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+
+const hostDir = path.join(__dirname, '..', '..', 'host');
+const resultFile = path.join(hostDir, 'nui_result.txt');
+const electronBin = path.join(hostDir, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.cmd' : 'electron');
+
+if (fs.existsSync(resultFile)) fs.unlinkSync(resultFile);
+
+const proc = spawn(electronBin, ['.', '--test-nui'], { cwd: hostDir, shell: process.platform === 'win32', windowsHide: true });
+
+setTimeout(() => {
+  proc.kill();
+  if (!fs.existsSync(resultFile)) {
+    console.error('nui_result.txt not found');
+    process.exit(1);
+  }
+  const content = fs.readFileSync(resultFile, 'utf8');
+  if (!content.includes('SUCCESS')) {
+    console.error('NUI result:', content);
+    process.exit(1);
+  }
+  fs.unlinkSync(resultFile);
+  console.log('NUI OK');
+  process.exit(0);
+}, 5000);

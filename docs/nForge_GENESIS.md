@@ -1,7 +1,22 @@
 # nForge Genesis Protocol — Kimi CLI Orchestrator Pivot
 
-> **Status:** Design Document  
-> **Goal:** Redesign `genesis.js` so that **Kimi Code CLI** is the Orchestrator from the very first line of code. The Node script is no longer an AI; it is a deterministic harness that invokes Kimi CLI, verifies results, and rolls back failures.
+> **Status:** Design Document — *Revised post Expert Arena Review*  
+> **Goal:** Redesign `genesis.js` as a deterministic harness that invokes Kimi CLI in an isolated temp workspace, verifies results with human-written tests, and rolls back failures via Git.
+
+---
+
+## 0. What Changed (Expert Review Summary)
+
+The document was subjected to a four-pass cross-review between GLM-5 and MiniMax. The following fatal flaws in the original design were identified and resolved:
+
+1. **Orchestrator Identity Crisis** — `genesis.js` is the Orchestrator. Kimi CLI is the *Coder Expert*, not the Orchestrator.
+2. **Filesystem Snapshots (`fs.cpSync`)** — Replaced with **Git commits/tags** for persistence and **`/tmp/` workspace isolation** for sandboxing.
+3. **`genesis.state.json` Split-Brain** — Eliminated as a source of truth. Milestone state is tracked via `git tag milestone-X`.
+4. **JSONL Parser Fragility** — Dropped. Kimi writes files using its native tools. The harness measures *filesystem delta*, not stdout format.
+5. **Bootstrap Paradox** — Phase 2 (Forge utilities) is **hand-written by the human**. The LLM does not build the toolchain that evaluates it.
+6. **YOLO Security Boundary** — Kimi operates in a temp copy of `./host/`. It cannot touch `genesis.js`, `./forge/`, or `.git/`.
+
+The design below is the mechanically converged, executable specification.
 
 ---
 
@@ -10,16 +25,19 @@
 The previous attempt failed because `genesis.js` tried to birth an autonomous agent *inside* the Electron renderer. It built a fictional "awakening" loop, hallucinated its own identity, and never closed the verification gap between "write code" and "prove it works."
 
 **The correction:**
-- **Kimi Code CLI** *is* the Orchestrator. It already has the tools (`ReadFile`, `WriteFile`, `Shell`, `Agent`, `Glob`, `Grep`), the subagents, the session persistence, and the print-mode programmatic interface.
-- **`genesis.js`** is a **dumb but reliable task runner**. Its only jobs are:
-  1. Validate prerequisites (Node, Git, Kimi CLI).
-  2. Note available primitives (in `_Archive/modules` or via download).
-  3. Feed structured prompts into Kimi CLI (`kimi --print`).
-  4. Run the verification command after every write.
-  5. If verification fails, restore a filesystem snapshot and halt for human review.
-  6. Once all milestones pass, write final state, and hand off to the Forge.
+- **`genesis.js`** *is* the **Orchestrator**. It is a deterministic, human-written Node.js loop. It manages state via Git tags, enforces boundaries via temp workspaces, and dictates flow via the milestone array.
+- **Kimi Code CLI** is the **Coder Expert**. It receives scoped prompts, modifies files using its native tools (`WriteFile`, `Shell`, etc.), and signals completion via a `.milestone-complete` marker.
+- **Verification Scripts** are the **Evaluator**. They are human-written, frozen contracts. Kimi satisfies them, or the work is discarded.
 
-No AI logic lives in `genesis.js`. No state machines about consciousness. Just a loop: **Prompt → Execute → Verify → Keep or Halt.**
+`genesis.js` has six jobs:
+1. Validate prerequisites (Node, Git, Kimi CLI version).
+2. Note available primitives (in `_Archive/modules` or via download).
+3. For each milestone: copy `./host/` to `/tmp/`, run Kimi in isolation.
+4. Check for the `.milestone-complete` marker.
+5. Run the verification commands against the temp workspace.
+6. If verification fails, discard temp and `git reset --hard`. If it passes, `rsync` to `./host/` and `git tag`.
+
+No AI logic lives in `genesis.js`. No state machines about consciousness. Just a loop: **Prompt → Execute (in temp) → Verify → Commit & Tag, or Halt.**
 
 ---
 
@@ -30,40 +48,28 @@ As defined in the Bible, there are two distinct entities:
 - **The Forge** — The command-line bootstrapper and build orchestrator. It runs `genesis.js`, manages verification scripts, and uses Kimi CLI to generate code. It has no GUI.
 - **The Swarm** — The eventual autonomous desktop application that the Forge constructs. It is *not* the goal of Genesis; the Forge is the goal of Genesis.
 
+### The Temp Workspace Boundary (Critical)
+
+Kimi CLI runs with `--yolo`, which grants it file-writing powers. Prompt-based restrictions are not enough. The harness **physically prevents** Kimi from accessing the Forge:
+
 ```
-┌─────────────────────────────────────────────┐
-│  Human runs: node genesis.js                │
-└──────────────────┬──────────────────────────┘
-                   │
-                   ▼
-┌─────────────────────────────────────────────┐
-│  genesis.js (Node harness)                  │
-│  • Preconditions check                      │
-│  • Note available primitives                │
-│  • For each Forge milestone:                │
-│     1. Copy snapshot of target directory    │
-│     2. Craft prompt + context               │
-│     3. Spawn: kimi --print ...              │
-│     4. Parse exit code & stdout             │
-│     5. Run verify_cmd                       │
-│     6. If fail → restore snapshot → halt    │
-│  • Finalize & hand off to the Forge         │
-└──────────────────┬──────────────────────────┘
-                   │
-                   ▼
-┌─────────────────────────────────────────────┐
-│  Kimi Code CLI (The Orchestrator)           │
-│  • Receives prompts via --print             │
-│  • Uses tools to read/write files           │
-│  • Delegates to subagents (coder, plan)     │
-│  • Returns code / plans / diagnostics       │
-└─────────────────────────────────────────────┘
+genesis.js
+  └── Copies ./host/ to /tmp/nforge-build-{timestamp}/
+  └── Spawns: kimi --print --workdir /tmp/nforge-build-{timestamp}/ ...
+  └── Verification runs against /tmp/nforge-build-{timestamp}/
+  └── On success: rsync changes back to ./host/
+  └── On failure: rm -rf /tmp/nforge-build-{timestamp}/
 ```
 
-### Why this works
-- **Deterministic Mind** is enforced by the harness. If code does not compile or the window does not open, the harness discards it.
-- **Continuity** is provided by Kimi CLI sessions. We can `--continue` a genesis session if the process is interrupted.
-- **Self-modification** is still possible: once the Swarm Host is alive, it can invoke Kimi CLI to patch its own codebase.
+Kimi can modify `./host/` to its heart's content *inside the temp dir*. It cannot touch `./genesis.js`, `./forge/lib/`, or `.git/` because those files are not in its workdir. This is a physical directory boundary enforced by the OS.
+
+### State Engine: Git Tags
+
+- **Source of Truth:** `git tag milestone-X`. No JSON state files.
+- **Isolation:** Kimi runs in `/tmp/nforge-build-{timestamp}/`.
+- **Persistence:** On success, changes are synced to `./host/` via `rsync -a --delete`, followed immediately by `git add -A && git commit -m "milestone-X" && git tag milestone-X`.
+- **Rollback:** On failure, the temp workspace is discarded, and `git reset --hard` reverts `./host/` to the last stable tag.
+- **Resume:** On restart, `genesis.js` reads the most recent `milestone-*` tag (`git describe --tags --match="milestone-*"`) to determine where to continue.
 
 ---
 
@@ -78,63 +84,51 @@ Every milestone must answer: **"How do we know this worked?"**
 
 ```javascript
 {
-  id: 'body-boots',
+  id: 'body-install',
   description: 'Electron shell launches and loads index.html',
   prompt: '...',
-  verify_cmd: 'node forge/scripts/test-electron-boots.js',
-  snapshot_dir: './host',
-  max_retries: 1
+  verify_cmds: [
+    'node forge/scripts/test-electron-boots.js',
+    'node forge/scripts/test-renderer-alive.js'
+  ]
 }
 ```
 
-### Snapshot Rollback (Replacing `git stash`)
+*Note:* `verify_cmds` is an array. Every Phase 3 milestone includes `test-renderer-alive.js` as a persistent smoke test.
 
-`git stash` is unreliable for this use case: it does not capture untracked files by default, pop operations can conflict, and repeated failures corrupt the stash stack. Instead, the harness uses **filesystem snapshots**:
+### The `.milestone-complete` Marker Contract
 
-```javascript
-async function crucibleMilestone(ms) {
-  // 1. Snapshot the target directory
-  const snapshot = path.join(SNAPSHOTS_DIR, `${ms.id}-${Date.now()}`);
-  fs.cpSync(ms.snapshot_dir, snapshot, { recursive: true, force: true });
+Kimi CLI exit codes are ambiguous (network failure, rate limits, OOM kills). Instead of trusting exit codes, the prompt instructs Kimi:
 
-  // 2. Run Kimi CLI to perform the milestone
-  const result = await runKimi({
-    prompt: buildPrompt(ms, previousError),
-    workDir: ROOT,
-    yolo: true,
-    printMode: true,
-    outputFormat: 'stream-json'
-  });
+> "When you have finished writing all files for this milestone, you MUST write a file to the root of the workspace named `.milestone-complete`. If this file does not exist, the milestone is considered incomplete regardless of other files."
 
-  // 3. Verify
-  const ok = await runVerify(ms.verify_cmd);
+The harness implements three states:
+1. **INCOMPLETE** — Marker missing. Discard temp, retry once, then halt.
+2. **COMPLETE, verification fails** — Marker exists, but tests fail. Discard temp, `git reset --hard`, halt.
+3. **COMPLETE, verification passes** — Sync to `./host/`, commit, and tag.
 
-  if (ok) {
-    fs.rmSync(snapshot, { recursive: true, force: true });
-    return { success: true, result };
-  }
-
-  // 4. Restore snapshot and halt for human review
-  fs.rmSync(ms.snapshot_dir, { recursive: true, force: true });
-  fs.cpSync(snapshot, ms.snapshot_dir, { recursive: true, force: true });
-  fs.rmSync(snapshot, { recursive: true, force: true });
-
-  fatal(`Milestone ${ms.id} failed verification. Snapshot restored. Review the error and rerun genesis.js.`);
-}
-```
-
-**Note on retries:** The Bible's "Fail Fast, Always" principle means we do not silently retry. One retry with a corrected prompt is acceptable; beyond that, the harness halts. Band-aids accumulate into defensive spaghetti.
+A hard timeout of **10 minutes** guards against hung generations.
 
 ### Verification Commands (Human-Written, Frozen)
 
+#### Phase 2: The Forge Crucible
 | Milestone | Verify Command | What it asserts |
 |-----------|----------------|-----------------|
-| Body | `node forge/scripts/test-electron-boots.js` | Electron launches, DOM loads, process exits cleanly |
-| Brain | `node forge/scripts/test-gateway-ping.js` | Health endpoint returns 200 |
-| Memory | `node forge/scripts/test-ngdb-crud.js` | CRUD round-trip on temp database |
-| Vision | `node forge/scripts/test-indexer-dummy.js` | Dummy workspace indexes and returns results |
-| Face | `node forge/scripts/test-nui-render.js` | Custom element registers and renders |
-| Bridge | `node forge/scripts/test-ipc-handshake.js` | Renderer→main→renderer round-trip completes |
+| Anvil | `node forge/scripts/test-anvil-download.js` | Release asset downloaded, valid archive |
+| Tongs | `node forge/scripts/test-tongs-spawn.js` | Spawns child, captures stdout, asserts exit 0 |
+| Furnace | `node forge/scripts/test-furnace-output.js` | Kimi runner returns non-empty result for known prompt |
+| Quench | `node forge/scripts/test-quench-rollback.js` | Git snapshot created, rollback restores state |
+
+#### Phase 3: The Swarm Host Crucible
+| Milestone | Verify Commands | What it asserts |
+|-----------|-----------------|-----------------|
+| body-install | `test-electron-boots.js`, `test-renderer-alive.js` | Electron launches, DOM loads |
+| bridge-ipc | `test-ipc-handshake.js`, `test-renderer-alive.js` | Renderer→main→renderer round-trip |
+| brain-gateway | `test-gateway-ping.js`, `test-renderer-alive.js` | Gateway health ping returns 200 |
+| memory-vision | `test-ngdb-crud.js`, `test-indexer-dummy.js`, `test-renderer-alive.js` | CRUD + indexing via IPC |
+| face-nui | `test-nui-render.js`, `test-renderer-alive.js` | Custom element registers and renders |
+
+*Note:* `memory-ngdb` and `vision-indexer` are combined into `memory-vision` to prevent sequential overwrites to `main.js`.
 
 ---
 
@@ -144,31 +138,34 @@ async function crucibleMilestone(ms) {
 
 `genesis.js` checks:
 1. `node` >= 18
-2. `git` is available
-3. `kimi` is installed and can run (`kimi --version`)
-4. `_Archive/modules` exists (contains archived primitives) or the network is available to download `electron_blank`
+2. `git` is available and configured (user.name, user.email)
+3. `kimi` is installed and version-pinned (`kimi --version`)
+4. `_Archive/modules` exists or the network is available to download `electron_blank`
 5. `/host` can be created
+6. The project root is a Git repository with an initial commit
 
 If any check fails, `genesis.js` halts immediately with a human-readable fix instruction.
 
 ### Phase 1: The Survey
 
-`genesis.js` notes which primitives are available in `_Archive/modules/` or can be downloaded. It does **not** copy them yet; it merely builds a **Primitives Manifest** for prompt context:
+`genesis.js` notes which primitives are available. It builds a **Primitives Manifest** for prompt context. The Manifest provides **API signatures and usage examples**, not raw source code (which would starve the context window).
 
 ```javascript
 {
   electron_blank: {
     source: 'release',
-    url: 'https://github.com/herrbasan/electron_blank/releases',
-    note: 'Release bundles nui_wc2'
+    url: 'https://github.com/herrbasan/electron_blank/releases/tag/vX.Y.Z',
+    note: 'Pin a specific tag. Release bundles nui_wc2.'
   },
   nui_wc2: {
     source: '_Archive/modules/nui_wc2',
-    key_files: ['NUI/nui.js', 'NUI/css/nui-theme.css']
+    key_files: ['NUI/nui.js', 'NUI/css/nui-theme.css'],
+    api_signatures: ['nui.register(name, class)', 'nui.theme.load(path)']
   },
   'LLM-Gateway-Chat': {
     source: '_Archive/modules/LLM-Gateway-Chat',
-    key_files: ['chat/js/client-sdk.js']
+    key_files: ['chat/js/client-sdk.js'],
+    api_signatures: ['client.connect(url)', 'client.chat.create(model, messages)']
   },
   nGDB: { source: '_Archive/modules/nGDB', key_files: ['package.json', 'src/server.js'] },
   nIndexer: { source: '_Archive/modules/nIndexer', key_files: ['package.json', 'src/server.js'] },
@@ -176,34 +173,46 @@ If any check fails, `genesis.js` halts immediately with a human-readable fix ins
 }
 ```
 
-This manifest is passed to every Kimi CLI prompt as ground-truth context.
+### Phase 2: The Forge Crucible (Human-Written)
 
-### Phase 2: The Forge Crucible
+The human writes `genesis.js` and `forge/lib/` by hand. The LLM does not build the toolchain that evaluates it.
 
-Before building the Swarm Host, `genesis.js` first builds **the Forge** in `./forge/`:
-1. **The Anvil** — Download/fetch script for release assets (e.g., `electron_blank`).
-2. **The Tongs** — Test-harness runner that can spawn, assert, and kill processes.
-3. **The Furnace** — Prompt pipeline that wraps `kimi --print`, parses JSONL, and extracts results.
-4. **The Quench** — Snapshot engine (copy/restore directories for rollback).
+1. **The Anvil** — `forge/lib/anvil.js` — Download/fetch script for release assets.
+2. **The Tongs** — `forge/lib/tongs.js` — Test-harness runner (spawn, assert, kill).
+3. **The Furnace** — `forge/lib/kimi-runner.js` — Prompt pipeline that wraps `kimi --print`.
+4. **The Quench** — `forge/lib/git-snapshot.js` — Git snapshot/rollback engine.
 
-Each component is built, verified, and frozen before the next begins. The verification scripts live in `forge/scripts/` and are hand-written.
+Each component is verified by a human-written script before Phase 3 begins.
 
-### Phase 3: The Swarm Host Crucible
+### Phase 3: The Swarm Host Crucible (Kimi-Executed)
 
-Once the Forge is operational, it constructs the Swarm Host in `./host/`:
-1. **The Body** — Download `electron_blank` release and scaffold the Electron shell. Verify Electron boots.
-2. **The Brain** — Wire the external LLM Gateway via WebSocket. Verify health ping returns 200.
-3. **The Memory** — Inject a persistence layer (e.g., `nGDB` or a minimal alternative). Verify CRUD round-trip.
-4. **The Vision** — Inject a code indexer (e.g., `nIndexer` or a minimal alternative). Verify dummy workspace indexing.
-5. **The Face** — Mount the UI layer (e.g., `nui_wc2` bundled in `electron_blank`). Verify custom element renders.
-6. **The Bridge** — Establish the IPC skeleton in the main process. Verify renderer→main→renderer round-trip.
+For each milestone: **Copy to temp → Run Kimi → Check marker → Verify → Sync or Rollback.**
+
+1. **Milestone: `body-install`**
+   - **Prompt Task:** Download `electron_blank`, extract to `./host/`, ensure `package.json` exists, run `npm ci` (or `npm install` + commit lock file).
+   - **Verify:** `test-electron-boots.js`, `test-renderer-alive.js`
+
+2. **Milestone: `bridge-ipc`**
+   - **Prompt Task:** Add a `--test-ipc` handler to `main.js`. When present, perform a renderer-to-main-to-renderer ping and write `"SUCCESS"` to a known file, then exit.
+   - **Verify:** `test-ipc-handshake.js`, `test-renderer-alive.js`
+
+3. **Milestone: `brain-gateway`**
+   - **Prompt Task:** Copy Gateway client SDK, connect to `192.168.0.100:3400`, send health ping.
+   - **Verify:** `test-gateway-ping.js`, `test-renderer-alive.js`
+
+4. **Milestone: `memory-vision`**
+   - **Prompt Task:** Integrate `nGDB` and `nIndexer` into the main process, expose CRUD and indexing over IPC.
+   - **Verify:** `test-ngdb-crud.js`, `test-indexer-dummy.js`, `test-renderer-alive.js`
+
+5. **Milestone: `face-nui`**
+   - **Prompt Task:** Mount `nui_wc2` in `index.html`, wire a component to the Gateway client.
+   - **Verify:** `test-nui-render.js`, `test-renderer-alive.js`
 
 ### Phase 4: The Metamorphosis
 
 Once all milestones pass:
-1. Write `genesis.state.json` (commit hash, timestamp, milestone results)
-2. Run `npm test` in `./host` if tests exist
-3. Hand off to the Forge, which can now operate independently:
+1. Run `npm test` in `./host/` if tests exist.
+2. Hand off to the Forge:
    ```javascript
    console.log('Forge is operational. Swarm Host is alive.');
    process.exit(0);
@@ -216,7 +225,7 @@ Once all milestones pass:
 ### Prompt Template Structure
 
 ```markdown
-You are Kimi Code CLI acting as the nForge Genesis Orchestrator.
+You are Kimi Code CLI acting as the nForge Genesis Coder.
 Your job is to implement ONE milestone only. Do not add future features.
 
 ## PRIMITIVES MANIFEST
@@ -225,14 +234,15 @@ Your job is to implement ONE milestone only. Do not add future features.
 ## MILESTONE
 ID: {{milestone.id}}
 Description: {{milestone.description}}
-Verification: {{milestone.verify_cmd}}
+Verification: {{milestone.verify_cmds}}
 
 ## RULES
-1. Write ONLY the files necessary for this milestone.
+1. Write ONLY the files necessary for this milestone inside the workspace.
 2. Prefer copying from available primitives over inventing new code.
-3. After writing, the harness will run `{{milestone.verify_cmd}}`. Make sure the code passes.
+3. After writing, the harness will run the verification commands. Make sure the code passes.
 4. Do not modify files outside the milestone scope unless required for compilation.
-5. If verification fails, the harness will restore a snapshot and halt. There is no automatic retry.
+5. If verification fails, the harness will discard your work and halt. There is no automatic retry.
+6. When you are completely finished, write a file named `.milestone-complete` in the workspace root.
 
 Execute the milestone now.
 ```
@@ -242,6 +252,7 @@ Execute the milestone now.
 - **Bounded scope.** One milestone at a time prevents the model from over-engineering.
 - **Verification-aligned.** The model knows exactly how it will be tested.
 - **Rollback-aware.** The model knows failures are discarded, not patched over.
+- **No JSONL fragility.** The model uses its native tools to write files directly.
 
 ---
 
@@ -250,44 +261,53 @@ Execute the milestone now.
 ### Workspace Confinement
 The Forge must not read, edit, or delete files **outside** the project workspace. It may **copy** external reference material *into* the workspace if needed, but it must never write outside the boundary.
 
+### Temp Directory as the Real Boundary
+The `--yolo` flag grants Kimi write access, but the **temp workspace** physically prevents it from touching the harness:
+- Kimi runs in `/tmp/nforge-build-{timestamp}/`.
+- `genesis.js`, `./forge/`, and `.git/` are never inside that directory.
+- Even if Kimi ignores the prompt boundaries, the OS directory scope protects the Forge.
+
 ### Privacy
 The Forge should honor the user's privacy:
 - Do not upload personal files, SSH keys, or network configuration to external services.
 - Do not expose internal network topology, hostnames, or IP addresses in prompts unless required for a specific verification step.
 - Treat `.env`, `config.json`, and credential files as opaque blocks; do not paste their contents into LLM context windows.
 
-### YOLO Stance
-There is no concern that the LLM is "motivated" to harm the platform. The `--yolo` flag is acceptable because the verification loop and workspace boundary are the real gates. The risk model is not malice; it is **unintended side effects**. The snapshot rollback exists to contain those.
-
 ---
 
 ## 7. Error Handling & Recovery
 
-### Kimi CLI transient failure (exit 75)
-The harness sleeps with exponential backoff and retries the exact same prompt **once**. If it fails again, it halts.
+### Kimi CLI Incomplete (`.milestone-complete` missing)
+The milestone did not finish. The harness discards the temp workspace and retries the exact same prompt **once**. If it fails again, it halts.
 
-### Kimi CLI permanent failure (exit 1)
-The harness logs the error and halts immediately:
-> "Milestone X failed permanently. Fix the environment and rerun genesis.js."
+> "Milestone X incomplete. Kimi did not write the completion marker. Retrying once..."
 
-### Verification failure
-The harness restores the snapshot, logs the error, and halts. The human inspects the failure, adjusts the prompt or environment, and reruns.
+### Kimi CLI Timeout
+If Kimi hangs beyond the 10-minute timeout, the process is killed, temp is discarded, and the harness halts.
+
+> "Milestone X timed out after 10 minutes. Halt."
+
+### Verification Failure
+The harness restores the Git snapshot, discards temp, logs the error, and halts.
+
+> "Milestone X failed verification. Rollback complete. Review the error and rerun genesis.js."
 
 ### Dry-run mode
 `genesis.js` supports `--dry-run`. In this mode it prints:
 - The milestone sequence
 - The exact prompt that would be sent
-- The verification command
-- The snapshot/restore paths
+- The verification commands
+- The temp workspace path
+- The expected Git tag
 
-No Kimi CLI invocation occurs. This respects "Explicit Dependencies."
+No Kimi CLI invocation occurs.
 
 ### Session continuity
 If the human interrupts `genesis.js` mid-crucible, they can resume the Kimi CLI context:
 ```bash
 kimi --continue
 ```
-`genesis.js` itself reads `genesis.state.json` on startup and skips already-completed milestones.
+`genesis.js` itself reads the latest `milestone-*` Git tag on startup and skips already-completed milestones.
 
 ---
 
@@ -295,36 +315,47 @@ kimi --continue
 
 ```
 nForge/
-├── genesis.js                 # The Seed harness
-├── package.json               # Seed manifest
-├── docs/                      # Design documentation
+├── genesis.js                 # Human-written. Pure orchestrator loop.
+├── package.json
+├── docs/
 │   ├── nFORGE_BIBLE.md
 │   ├── nForge_GENESIS.md
 │   └── kimi_cli_documentation.md
-├── forge/                     # The assembled Forge
-│   ├── scripts/               # Human-written verification scripts
-│   │   ├── test-electron-boots.js
-│   │   ├── test-gateway-ping.js
-│   │   ├── test-ngdb-crud.js
-│   │   ├── test-indexer-dummy.js
-│   │   ├── test-nui-render.js
-│   │   └── test-ipc-handshake.js
-│   └── lib/                   # Forge utilities (download, snapshot, runner)
-├── host/                      # The assembled Swarm Host (Electron app)
+├── forge/
+│   ├── lib/                   # Human-written I/O utilities
+│   │   ├── anvil.js           # Download/fetch release assets
+│   │   ├── tongs.js           # Spawn/assert/kill harness
+│   │   ├── kimi-runner.js     # Wraps kimi --print, handles timeouts
+│   │   ├── git-snapshot.js    # git commit / tag / reset wrappers
+│   │   ├── temp-workspace.js  # Copies ./host/ to /tmp/
+│   │   └── verifier.js        # Runs verify_cmds, asserts exit 0
+│   └── scripts/               # Human-written verification scripts
+│       ├── test-anvil-download.js
+│       ├── test-tongs-spawn.js
+│       ├── test-furnace-output.js
+│       ├── test-quench-rollback.js
+│       ├── test-electron-boots.js
+│       ├── test-renderer-alive.js
+│       ├── test-ipc-handshake.js
+│       ├── test-gateway-ping.js
+│       ├── test-ngdb-crud.js
+│       ├── test-indexer-dummy.js
+│       └── test-nui-render.js
+├── host/                      # Built by Kimi during Phase 3
 │   ├── package.json
+│   ├── package-lock.json      # Required for npm ci determinism
 │   ├── app/
 │   │   ├── index.html
 │   │   ├── js/
 │   │   ├── css/
 │   │   ├── nui/
-│   │   └── sdk/
+│   │   ├── sdk/
+│   │   └── main.js            # Supports --test-ipc flag
 │   └── node_modules/
-├── _Archive/                  # Historical artifacts & reference primitives
+├── _Archive/
 │   ├── host/                  # Previous failed attempt
 │   └── modules/               # Archived submodule contents
-├── genesis.state.json         # Last successful run state
-├── genesis.plan.md            # Generated plan (human-reviewable)
-├── genesis.log.jsonl          # Kimi CLI output stream
+├── genesis.log.jsonl          # Kimi CLI output stream (optional)
 └── README.md
 ```
 
@@ -332,27 +363,51 @@ nForge/
 
 ## 9. Open Questions to Resolve
 
-1. **Should we pin a specific `electron_blank` release URL, or always fetch `latest`?**
-   - *Recommendation:* Pin a specific release tag for reproducibility. The Forge can upgrade later under human instruction.
+1. **Pin the exact `electron_blank` release URL.**  
+   - *Resolution:* Always fetch a specific tag (e.g., `.../releases/tag/vX.Y.Z`), not `latest`. Reproducibility over convenience.
 
-2. **How deep should the initial human-written verification scripts go?**
-   - *Recommendation:* Minimal but strict. They should assert only the invariant that matters for the milestone (e.g., "process boots and responds to HTTP"), not full integration coverage.
+2. **`npm ci` vs. `npm install` in the Body milestone.**  
+   - *Resolution:* Use `npm ci` if `electron_blank` ships with `package-lock.json`. If not, run `npm install` once, commit the generated lock file, and use `npm ci` for all subsequent runs.
 
-3. **Should `genesis.js` vendor a minimal Kimi CLI binary, or depend on the global `kimi` command?**
-   - *Recommendation:* Depend on global `kimi` for now. Validate the version on startup. The Swarm Host can later invoke `kimi --print` as its orchestration primitive.
+3. **Kimi CLI version pinning.**  
+   - *Resolution:* `genesis.js` checks `kimi --version` against a `REQUIRED` semver string on startup. Pin the minimum known-good version.
 
-4. **What is the correct "halt" behavior — block with `readline` for human input, or exit with a non-zero code?**
-   - *Recommendation:* Exit with a descriptive non-zero code and a clear message. This allows the Forge to be composed into larger shell pipelines and CI systems.
+4. **The `--test-ipc` flag.**  
+   - *Resolution:* Kimi implements this during the `bridge-ipc` milestone. The verification script is the frozen contract; Kimi must satisfy it.
+
+5. **Maximum token budget per milestone prompt.**  
+   - *Resolution:* Start with a hard cap of 40,000 characters of injected context. Instrument logging to detect degradation.
 
 ---
 
-## 10. Next Step
+## 10. The Execution Checklist (Pre-Flight)
 
-Implement `genesis.js` according to this design:
-1. Strip out all AI logic from the existing `genesis.js`.
-2. Add the `runKimi()` harness function with `--dry-run` support.
-3. Add the filesystem snapshot engine.
-4. Hand-write the minimal verification scripts for the Forge milestones.
-5. Run Phase 0 (preconditions) and Phase 1 (survey).
+Before running `node genesis.js`, the following items **must** be completed by human hands:
+
+### Phase A: Environment Validation
+- [ ] **Node.js >= 18** installed and accessible globally.
+- [ ] **Git** installed and configured (`user.name`, `user.email` set).
+- [ ] **Kimi CLI** installed globally and version-validated.
+- [ ] **Network Reachability:** `kimi --print "ping"` returns a successful response.
+- [ ] **Git repository initialized** in the project root with an initial commit.
+
+### Phase B: Tooling Preparation
+- [ ] **Write `genesis.js`:** The deterministic harness loop (no AI logic).
+- [ ] **Write `forge/lib/`:** The human-written utilities (`anvil.js`, `tongs.js`, `kimi-runner.js`, `git-snapshot.js`, `temp-workspace.js`, `verifier.js`).
+- [ ] **Write Phase 2 Verification Scripts:** `test-anvil-download.js`, `test-tongs-spawn.js`, `test-furnace-output.js`, `test-quench-rollback.js`.
+- [ ] **Write Phase 3 Verification Scripts:** `test-electron-boots.js`, `test-renderer-alive.js`, `test-ipc-handshake.js`, `test-gateway-ping.js`, `test-ngdb-crud.js`, `test-indexer-dummy.js`, `test-nui-render.js`.
+
+### Phase C: Baseline Validation
+- [ ] **Manual `electron_blank` Boot:** Download the pinned release, extract, `npm ci` (or `npm install`), `npm start`. Verify a window opens and does not crash.
+
+---
+
+## 11. Next Step
+
+Implement the human-written toolchain:
+1. Write `forge/lib/` utilities.
+2. Write the 10 verification scripts (4 Phase 2 + 6 Phase 3).
+3. Rewrite `genesis.js` as the pure Orchestrator loop.
+4. Run `node genesis.js`.
 
 Then we let the Forge build the Swarm — through a real compiler, not a chatbot inside a chatbot.
