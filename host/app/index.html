@@ -2,90 +2,95 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>nForge Matrix</title>
-    <!-- 1. The Face (Web Components Core) -->
-    <script type="module" src="./NUI/nui.js"></script>
-    <style>
-        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--nui-color-bg); color: var(--nui-color-text); }
-        
-        /* The main chat log area */
-        #matrix-console {
-            flex-grow: 1;
-            overflow-y: auto;
-            display: flex;
-            flex-direction: column;
-            gap: var(--nui-space-lg);
-            padding: var(--nui-space-lg);
-            background: var(--nui-color-bg);
-            /* Scroll snap to bottom implicitly by scrolling down */
-        }
-        
-        .msg {
-            max-width: 85%;
-            font-size: var(--nui-font-size);
-            line-height: var(--nui-line-height);
-        }
-        
-        .msg.human {
-            align-self: flex-end;
-            background: var(--nui-color-surface-raised);
-            border-radius: var(--nui-radius-lg);
-            padding: var(--nui-space-md) var(--nui-space-lg);
-            color: var(--nui-color-text);
-            border: 1px solid var(--nui-color-border);
-        }
-        
-        .msg.swarm {
-            align-self: flex-start;
-            padding: var(--nui-space-md) var(--nui-space-lg);
-            color: var(--nui-color-text);
-            width: 100%;
-            /* For nui-markdown to look good */
-        }
-        
-        .msg.system {
-            align-self: center;
-            font-size: var(--nui-font-size-sm);
-            color: var(--nui-color-text-muted);
-        }
-        
-        #input-bar {
-            display: flex;
-            gap: var(--nui-space-md);
-            padding: var(--nui-space-md);
-            background: var(--nui-color-surface);
-            border-top: 1px solid var(--nui-color-border);
-            align-items: center;
-        }
-        
-        #input-bar nui-input {
-            flex-grow: 1;
-        }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
+    <title>nForge</title>
+    <link rel="stylesheet" href="nui/css/nui-theme.css">
+    <link rel="stylesheet" href="css/matrix.css">
 </head>
 <body>
-    <nui-app>
+    <nui-app id="matrix" nui-vars-sidebar_width="16rem" nui-vars-sidebar_force-breakpoint="none">
         <nui-app-header>
-            <header>
-                <h1>nForge Interface</h1>
-                <p>Phase 2: True Self-Modification. The Brain and Face are wired.</p>
-            </header>
+            <div slot="left">
+                <nui-button data-action="toggle-sidebar">
+                    <button type="button" aria-label="Toggle navigation">
+                        <nui-icon name="menu"></nui-icon>
+                    </button>
+                </nui-button>
+                <h1 class="app-title">nForge</h1>
+                <span id="status-dot" class="status-dot offline"></span>
+                <span id="status-text" class="status-text">Offline</span>
+            </div>
+            <div slot="right">
+                <span id="model-badge" class="model-badge">qwen-chat</span>
+                <nui-button data-action="toggle-theme">
+                    <button type="button" aria-label="Toggle theme">
+                        <nui-icon name="brightness"></nui-icon>
+                    </button>
+                </nui-button>
+            </div>
         </nui-app-header>
-        
+
+        <nui-sidebar>
+            <div class="sidebar-layout">
+                <nui-button id="btn-new-session" variant="primary">
+                    <button type="button"><nui-icon name="add"></nui-icon> New Session</button>
+                </nui-button>
+                <h3>Workspace</h3>
+                <div id="file-tree" class="file-tree"></div>
+            </div>
+        </nui-sidebar>
+
         <nui-content>
-            <main style="display: flex; flex-direction: column; height: 100%;">
-                <div id="matrix-console">
-                    <div class="msg system">Initializing Swarm Connection... Waiting for Client SDK.</div>
+            <nui-main>
+                <div class="chat-main">
+                    <div class="chat-messages" id="chat-messages">
+                        <div class="welcome-message">
+                            <h2>nForge</h2>
+                            <p>The Swarm is ready. Set your intent below.</p>
+                        </div>
+                    </div>
+                    <footer class="chat-input-area">
+                        <div class="input-row">
+                            <nui-rich-text id="message-input" class="chat-input" no-toolbar placeholder="Set intent..."></nui-rich-text>
+                            <nui-button id="btn-send" variant="primary" title="Send">
+                                <button type="button"><nui-icon name="send"></nui-icon></button>
+                            </nui-button>
+                            <nui-button id="btn-abort" title="Abort">
+                                <button type="button"><nui-icon name="stop"></nui-icon></button>
+                            </nui-button>
+                        </div>
+                    </footer>
                 </div>
-                
-                <div id="input-bar">
-                    <nui-input>
-                        <input type="text" id="command-input" placeholder=">> Human Input Sequence" autocomplete="off" autofocus>
-                    </nui-input>
-                    <nui-button variant="primary">
-                        <button id="btn-transmit">Transmit</button>
-                    </nui-button>
-                </div>
-            </main>
+            </nui-main>
         </nui-content>
+
+        <nui-app-footer>
+            <footer>
+                <span id="footer-tokens">Tokens: 0</span>
+                <span id="footer-latency">Latency: --</span>
+                <span id="footer-state">Idle</span>
+            </footer>
+        </nui-app-footer>
     </nui-app>
+
+    <script src="nui/nui.js" type="module"></script>
+    <script src="nui/lib/modules/nui-rich-text.js" type="module"></script>
+    <script src="js/orchestrator.js" type="module"></script>
+    <script>
+        document.addEventListener('click', (e) => {
+            const actionEl = e.target.closest('[data-action]');
+            if (!actionEl) return;
+            const action = actionEl.dataset.action;
+            const app = document.querySelector('nui-app');
+            if (action === 'toggle-sidebar' && app) { e.preventDefault(); app.toggleSidebar(); }
+            if (action === 'toggle-theme') {
+                e.preventDefault();
+                const html = document.documentElement;
+                const current = html.style.colorScheme;
+                html.style.colorScheme = current === 'dark' ? 'light' : 'dark';
+            }
+        });
+    </script>
+</body>
+</html>

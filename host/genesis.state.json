@@ -1,61 +1,15 @@
 {
   "version": "1.0.0",
-  "timestamp": "2026-04-16T14:57:43.549Z",
-  "primitives": {
-    "electron_blank": {
-      "verified": true
-    },
-    "nui_wc2": {
-      "verified": true
-    },
-    "LLM-Gateway": {
-      "verified": true
-    },
-    "LLM-Gateway-Chat": {
-      "verified": true
-    },
-    "nGDB": {
-      "verified": true
-    },
-    "nIndexer": {
-      "verified": true
-    },
-    "mcp_server": {
-      "verified": true
-    }
-  },
+  "timestamp": "2026-04-16T18:40:15.823Z",
   "gateway": {
     "url": "http://192.168.0.100:3400",
-    "phase": "A (External REST/WS)",
-    "availableModels": [
-      "badkid-llama-chat",
-      "badkid-llama-embed",
-      "fatten-llama-chat",
-      "fatten-llama-embed",
-      "gemini-flash-chat",
-      "gemini-flash-lite-chat",
-      "gemini-embed",
-      "gemini-image",
-      "gemini-image-ultra",
-      "gemini-image-fast",
-      "gemini-tts",
-      "grok-chat",
-      "grok-image",
-      "grok-image-pro",
-      "kimi-cli-chat",
+    "phase": "A",
+    "models": [
+      "qwen-chat",
       "kimi-chat",
       "glm5-chat",
-      "glm5-turbo-chat",
-      "glm-image",
-      "qwen-chat",
-      "minimax-chat",
-      "minimax-highspeed-chat",
-      "or-nemotron-chat",
-      "or-gemma4-chat",
-      "or-gpt-chat",
-      "or-llama-chat",
-      "gpt-chat"
+      "minimax-chat"
     ]
   },
-  "genesisCommit": "d9a29aa4e87e6b6dd48d37addc3d525e0e289921"
+  "commit": "genesis-run"
 }

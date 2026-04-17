@@ -2,319 +2,618 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execSync } = require('child_process');
 
-// ============================================================================
-// GENESIS PROTOCOL v1.0
-// The von Neumann spark. Compiles the physical host from primitive modules.
-// ============================================================================
+const ROOT = __dirname;
+const HOST = path.join(ROOT, 'host');
+const MODS = path.join(ROOT, 'modules');
+const GATEWAY = 'http://192.168.0.100:3400';
 
-const hostDir = path.join(__dirname, 'host');
-const modulesDir = path.join(__dirname, 'modules');
-const GATEWAY_URL = 'http://192.168.0.100:3400';
-
-// ----------------------------------------------------------------------------
+// ============================================================================
 // PHASE 0: THE SEED
-// ----------------------------------------------------------------------------
+// ============================================================================
 function initSeed() {
-    console.log("Igniting the Spark: Genesis Protocol v1.0\n");
-    console.log("Philosophy: Fail Fast, Always. Soft fails are lies.");
-    
-    if (!fs.existsSync(modulesDir)) {
-        console.error("[FATAL] /modules directory not found. The Swarm has no body.");
-        process.exit(1);
+    log('GENESIS PROTOCOL v1.0\n');
+    if (!fs.existsSync(MODS)) fatal('/modules not found. The Swarm has no body.');
+    if (!fs.existsSync(HOST)) {
+        fs.mkdirSync(HOST);
+        log('[+] Created /host');
     }
-    
-    if (!fs.existsSync(hostDir)) {
-        fs.mkdirSync(hostDir);
-        console.log("-> [+] Created /host directory");
-    } else {
-        console.log("-> [~] /host directory already exists");
-    }
-    
-    console.log("Phase 0 Complete. The seed is planted.\n");
 }
 
-// ----------------------------------------------------------------------------
-// PHASE 1: SURVEY & CONTRACT VALIDATION (Fail Fast)
-// ----------------------------------------------------------------------------
-function validatePrimitive(name, requiredFiles) {
-    const modPath = path.join(modulesDir, name);
-    
-    if (!fs.existsSync(modPath)) {
-        throw new Error(`[FATAL] Primitive '${name}' missing entirely at ${modPath}`);
+// ============================================================================
+// PHASE 1: SURVEY & CONTRACT VALIDATION
+// ============================================================================
+function validatePrimitive(name, files) {
+    const dir = path.join(MODS, name);
+    if (!fs.existsSync(dir)) fatal(`Primitive '${name}' missing entirely.`);
+    for (const f of files) {
+        const fp = path.join(dir, f);
+        if (!fs.existsSync(fp)) fatal(`Primitive '${name}' missing contract file: ${f}`);
+        const st = fs.statSync(fp);
+        if (st.size < 20) fatal(`Primitive '${name}' corrupted: ${f} is a stub.`);
     }
-
-    for (const file of requiredFiles) {
-        const filePath = path.join(modPath, file);
-        if (!fs.existsSync(filePath)) {
-            throw new Error(`[FATAL] Primitive '${name}' missing contract file: ${file}`);
-        }
-        
-        const stat = fs.statSync(filePath);
-        if (stat.size < 20) {
-            throw new Error(`[FATAL] Primitive '${name}' appears corrupted: ${file} is empty or stub`);
-        }
-    }
-    
-    return { name, path: modPath, status: 'verified' };
+    return { dir, files };
 }
 
 function runSurvey() {
-    console.log("--- PHASE 1: THE SURVEY & CONTRACT VALIDATION ---");
-    
-    const contracts = {};
-    const primitives = [
+    log('--- PHASE 1: SURVEY ---');
+    const c = {};
+    const defs = [
         { name: 'electron_blank', files: ['package.json', 'app/js/app.js'] },
-        { name: 'nui_wc2', files: ['NUI/nui.js'] },
-        { name: 'LLM-Gateway', files: ['package.json'] },
-        { name: 'LLM-Gateway-Chat', files: ['package.json', 'chat/js/client-sdk.js'] },
+        { name: 'nui_wc2', files: ['NUI/nui.js', 'NUI/css/nui-theme.css'] },
+        { name: 'LLM-Gateway-Chat', files: ['chat/js/client-sdk.js'] },
         { name: 'nGDB', files: ['package.json'] },
         { name: 'nIndexer', files: ['package.json'] },
-        { name: 'mcp_server', files: ['package.json'] }
     ];
-    
-    for (const p of primitives) {
-        try {
-            contracts[p.name] = validatePrimitive(p.name, p.files);
-            console.log(`-> [OK] ${p.name}`);
-        } catch (err) {
-            console.error("\n-> " + err.message);
-            process.exit(1);
-        }
+    for (const d of defs) {
+        c[d.name] = validatePrimitive(d.name, d.files);
+        log(`  [OK] ${d.name}`);
     }
-    
-    console.log("\n-> All physical primitives verified.");
-    return contracts;
+    log('  All primitives verified.\n');
+    return c;
 }
 
-async function testBrainConnection() {
-    console.log("\n--- VERIFYING THE BRAIN (LLM GATEWAY) ---");
-    
+async function verifyBrain() {
+    log('--- PHASE 1: BRAIN CHECK ---');
     try {
-        console.log(`-> Pinging ${GATEWAY_URL}/health...`);
-        const res = await fetch(`${GATEWAY_URL}/health`);
+        const res = await fetch(`${GATEWAY}/health`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        
-        console.log(`-> Fetching available models from ${GATEWAY_URL}/v1/models...`);
-        const modelsRes = await fetch(`${GATEWAY_URL}/v1/models`);
-        if (!modelsRes.ok) throw new Error(`HTTP ${modelsRes.status}`);
-        const modelsData = await modelsRes.json();
-        const availableModels = modelsData.data.map(m => m.id);
-        
-        const preferredModels = ['qwen-chat', 'kimi-chat', 'glm5-chat', 'minimax-chat', 'badkid-llama-chat', 'fatten-llama-chat'];
-        const matched = preferredModels.filter(m => availableModels.includes(m));
-        console.log(`-> [OK] Found ${matched.length} preferred models: ${matched.join(', ')}`);
-        
-        console.log(`-> Testing Genesis ping via REST (Model: qwen-chat)...`);
-        const queryRes = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                model: 'qwen-chat',
-                messages: [{ role: 'user', content: 'You are the intelligence of nForge. Reply only with: Synthesis acknowledged.' }],
-                temperature: 0.1,
-                max_tokens: 10
-            })
-        });
-        
-        if (!queryRes.ok) throw new Error(`Query failed: HTTP ${queryRes.status}`);
-        const queryData = await queryRes.json();
-        console.log(`-> [GATEWAY RESPONSE]: "${queryData.choices[0].message.content}"`);
-        
-        console.log("-> [SUCCESS] The Brain is online and responding.\n");
-        return { status: 'online', models: availableModels };
-        
-    } catch (err) {
-        console.error(`\n[FATAL] Cannot connect to LLM Gateway: ${err.message}`);
-        console.error("-> The Swarm is deaf. Fix the environment before proceeding.");
-        process.exit(1);
+        const models = await (await fetch(`${GATEWAY}/v1/models`)).json();
+        const ids = models.data.map(m => m.id);
+        const preferred = ['qwen-chat', 'kimi-chat', 'glm5-chat', 'minimax-chat'];
+        const matched = preferred.filter(m => ids.includes(m));
+        log(`  [OK] Gateway alive. Models: ${matched.join(', ')}\n`);
+        return { ids, matched };
+    } catch (e) {
+        fatal(`Cannot reach LLM Gateway at ${GATEWAY}. The Swarm is deaf.`);
     }
 }
 
-// ----------------------------------------------------------------------------
-// PHASE 2: THE INCREMENTAL CRUCIBLE (ASSEMBLY)
-// ----------------------------------------------------------------------------
-async function assembleHost(contracts) {
-    console.log("--- PHASE 2: THE INCREMENTAL CRUCIBLE ---");
-    
-    // Helper to safely cp directories
-    const copyDir = (src, dest) => fs.cpSync(src, dest, { recursive: true, force: true });
-    
-    // 2.1 THE BODY
-    console.log("\n[2.1] Assembling the Shell (electron_blank)...");
-    const shellBase = contracts.electron_blank.path;
-    copyDir(path.join(shellBase, 'app'), path.join(hostDir, 'app'));
-    fs.copyFileSync(path.join(shellBase, 'package.json'), path.join(hostDir, 'package.json'));
-    // Attempt config if exists
-    if (fs.existsSync(path.join(shellBase, 'forge.config.js'))) {
-        fs.copyFileSync(path.join(shellBase, 'forge.config.js'), path.join(hostDir, 'forge.config.js'));
+// ============================================================================
+// PHASE 2: THE INCREMENTAL CRUCIBLE
+// ============================================================================
+function cp(src, dst) {
+    fs.cpSync(src, dst, { recursive: true, force: true });
+}
+
+function writeFile(p, content) {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, content);
+}
+
+function assemble(contracts) {
+    log('--- PHASE 2: ASSEMBLY ---');
+
+    // 2.1 THE BODY - Electron shell
+    log('  [2.1] Shell...');
+    const shell = contracts.electron_blank.dir;
+    cp(path.join(shell, 'app'), path.join(HOST, 'app'));
+    fs.copyFileSync(path.join(shell, 'package.json'), path.join(HOST, 'package.json'));
+    // Write minimal forge config (original references missing icons/config.json)
+    writeFile(path.join(HOST, 'forge.config.js'), `module.exports = {
+  packagerConfig: { asar: true },
+  rebuildConfig: {},
+  makers: [{ name: '@electron-forge/maker-squirrel', config: {} }],
+};
+`);
+    // Write start.js to clear ELECTRON_RUN_AS_NODE (prevents Node-only mode)
+    writeFile(path.join(HOST, 'start.js'), `delete process.env.ELECTRON_RUN_AS_NODE;
+const { spawn } = require('child_process');
+const cmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+const child = spawn(cmd, ['electron-forge', 'start'], { stdio: 'inherit', shell: true });
+child.on('close', code => process.exit(code));
+`);
+    // Patch package.json to use start.js
+    const pkg = JSON.parse(fs.readFileSync(path.join(HOST, 'package.json'), 'utf-8'));
+    pkg.scripts.start = 'node start.js';
+    fs.writeFileSync(path.join(HOST, 'package.json'), JSON.stringify(pkg, null, 2));
+
+    // 2.2 THE FACE - NUI Web Components
+    log('  [2.2] Face...');
+    const nuiSrc = path.join(contracts.nui_wc2.dir, 'NUI');
+    const nuiDst = path.join(HOST, 'app', 'nui');
+    cp(nuiSrc, nuiDst);
+
+    // 2.3 THE BRAIN - Gateway Client SDK
+    log('  [2.3] Brain...');
+    const sdkSrc = path.join(contracts['LLM-Gateway-Chat'].dir, 'chat', 'js');
+    const sdkDst = path.join(HOST, 'app', 'sdk');
+    cp(sdkSrc, sdkDst);
+
+    // 2.4 THE MATRIX - nForge Orchestrator UI
+    log('  [2.4] Matrix...');
+    writeMatrixUI();
+
+    // 2.5 THE BRIDGE - IPC skeleton for Phase B
+    log('  [2.5] Bridge...');
+    writeMainProcess();
+
+    log('  Assembly complete.\n');
+}
+
+// ============================================================================
+// PHASE 2.4: THE MATRIX UI
+// ============================================================================
+function writeMatrixUI() {
+    const appDir = path.join(HOST, 'app');
+
+    // index.html - The Matrix entry point
+    writeFile(path.join(appDir, 'index.html'), `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>nForge</title>
+    <link rel="stylesheet" href="nui/css/nui-theme.css">
+    <link rel="stylesheet" href="css/matrix.css">
+</head>
+<body>
+    <nui-app id="matrix">
+        <nui-app-header>
+            <header>
+                <div class="header-left">
+                    <nui-icon name="settings_input_component"></nui-icon>
+                    <span class="app-title">nForge</span>
+                    <span id="status-indicator" class="status-dot offline"></span>
+                    <span id="status-text" class="status-text">Offline</span>
+                </div>
+                <div class="header-right">
+                    <span id="model-badge" class="model-badge">qwen-chat</span>
+                </div>
+            </header>
+        </nui-app-header>
+
+        <nui-sidebar position="left" behavior="primary">
+            <nui-link-list id="workspace-tree"></nui-link-list>
+        </nui-sidebar>
+
+        <nui-content>
+            <main id="orchestrator-panel">
+                <div id="chat-stream" class="chat-stream"></div>
+                <div id="input-bar" class="input-bar">
+                    <textarea id="command-input" placeholder="Set intent..." rows="1"></textarea>
+                    <nui-button id="btn-send">
+                        <button type="button"><nui-icon name="send"></nui-icon></button>
+                    </nui-button>
+                    <nui-button id="btn-abort">
+                        <button type="button"><nui-icon name="stop"></nui-icon></button>
+                    </nui-button>
+                </div>
+            </main>
+        </nui-content>
+
+        <nui-app-footer>
+            <footer>
+                <span id="footer-tokens">Tokens: 0</span>
+                <span id="footer-latency">Latency: --</span>
+                <span id="footer-state">Idle</span>
+            </footer>
+        </nui-app-footer>
+    </nui-app>
+
+    <script src="nui/nui.js" type="module"></script>
+    <script src="js/orchestrator.js" type="module"></script>
+</body>
+</html>`);
+
+    // CSS - Matrix theme
+    writeFile(path.join(appDir, 'css', 'matrix.css'), `
+:root {
+    --matrix-bg: var(--color-shade9, #0a0a0a);
+    --matrix-surface: var(--color-shade8, #141414);
+    --matrix-border: var(--border-shade1, #2a2a2a);
+    --matrix-accent: var(--color-base, #4a9eff);
+    --matrix-text: var(--color-shade1, #e0e0e0);
+    --matrix-muted: var(--color-shade4, #888);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+    width: 100%; height: 100%;
+    background: var(--matrix-bg);
+    color: var(--matrix-text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
+}
+
+nui-app { --nui-vars-sidebar_force-breakpoint: none; }
+
+.header-left { display: flex; align-items: center; gap: 0.75rem; }
+.app-title { font-weight: 600; font-size: 1rem; letter-spacing: 0.05em; }
+
+.status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #666; transition: background 0.3s;
+}
+.status-dot.online { background: #4caf50; box-shadow: 0 0 6px #4caf50; }
+.status-dot.offline { background: #f44336; }
+
+.status-text { font-size: 0.75rem; color: var(--matrix-muted); }
+.model-badge {
+    font-size: 0.7rem; padding: 0.2rem 0.5rem;
+    background: var(--matrix-border); border-radius: 4px;
+    font-family: monospace;
+}
+
+#orchestrator-panel {
+    display: flex; flex-direction: column;
+    height: 100%; width: 100%;
+    background: var(--matrix-bg);
+}
+
+.chat-stream {
+    flex: 1; overflow-y: auto; padding: 1rem;
+    display: flex; flex-direction: column; gap: 0.75rem;
+}
+
+.msg {
+    max-width: 85%; padding: 0.75rem 1rem;
+    border-radius: 8px; line-height: 1.5;
+    font-size: 0.9rem; white-space: pre-wrap;
+    word-break: break-word;
+}
+.msg.human {
+    align-self: flex-end;
+    background: var(--matrix-accent);
+    color: #fff;
+}
+.msg.swarm {
+    align-self: flex-start;
+    background: var(--matrix-surface);
+    border: 1px solid var(--matrix-border);
+}
+.msg.system {
+    align-self: center;
+    font-size: 0.75rem;
+    color: var(--matrix-muted);
+    font-family: monospace;
+    text-align: center;
+    padding: 0.25rem 0.5rem;
+}
+.msg.error {
+    align-self: flex-start;
+    background: rgba(244, 67, 54, 0.15);
+    border: 1px solid #f44336;
+    color: #f44336;
+}
+
+.input-bar {
+    display: flex; align-items: flex-end; gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    background: var(--matrix-surface);
+    border-top: 1px solid var(--matrix-border);
+}
+
+#command-input {
+    flex: 1; resize: none; border: 1px solid var(--matrix-border);
+    background: var(--matrix-bg); color: var(--matrix-text);
+    padding: 0.5rem 0.75rem; border-radius: 6px;
+    font-family: inherit; font-size: 0.9rem;
+    max-height: 150px; line-height: 1.4;
+}
+#command-input:focus { outline: 1px solid var(--matrix-accent); }
+#command-input:disabled { opacity: 0.5; }
+
+.input-bar nui-button button {
+    background: var(--matrix-border); border: none;
+    color: var(--matrix-text); padding: 0.5rem;
+    border-radius: 6px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+}
+.input-bar nui-button button:hover { background: var(--matrix-accent); }
+
+#btn-abort button { background: rgba(244, 67, 54, 0.3); }
+#btn-abort button:hover { background: #f44336; }
+
+nui-app-footer footer {
+    display: flex; gap: 1.5rem; padding: 0.25rem 1rem;
+    font-size: 0.7rem; color: var(--matrix-muted);
+    font-family: monospace;
+}
+
+nui-sidebar { background: var(--matrix-surface); }
+nui-link-list { --color-base: var(--matrix-accent); }
+`);
+
+    // Orchestrator renderer logic
+    writeFile(path.join(appDir, 'js', 'orchestrator.js'), `
+import { GatewayClient } from '../sdk/client-sdk.js';
+
+const state = {
+    connected: false,
+    streaming: false,
+    tokens: 0,
+    startTime: 0,
+    history: [],
+};
+
+const els = {
+    chat: document.getElementById('chat-stream'),
+    input: document.getElementById('command-input'),
+    send: document.getElementById('btn-send'),
+    abort: document.getElementById('btn-abort'),
+    statusDot: document.getElementById('status-indicator'),
+    statusText: document.getElementById('status-text'),
+    footerTokens: document.getElementById('footer-tokens'),
+    footerLatency: document.getElementById('footer-latency'),
+    footerState: document.getElementById('footer-state'),
+};
+
+function setStatus(online, text) {
+    state.connected = online;
+    els.statusDot.className = 'status-dot ' + (online ? 'online' : 'offline');
+    els.statusText.textContent = text;
+    els.footerState.textContent = text;
+}
+
+function appendMsg(role, text) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + role;
+    div.textContent = text;
+    els.chat.appendChild(div);
+    els.chat.scrollTop = els.chat.scrollHeight;
+    return div;
+}
+
+function createStreamingBubble() {
+    const div = document.createElement('div');
+    div.className = 'msg swarm';
+    els.chat.appendChild(div);
+    els.chat.scrollTop = els.chat.scrollHeight;
+    let content = '';
+    return {
+        el: div,
+        append(chunk) {
+            content += chunk;
+            div.textContent = content;
+            els.chat.scrollTop = els.chat.scrollHeight;
+        },
+        finish() {
+            state.streaming = false;
+            els.input.disabled = false;
+            const elapsed = Date.now() - state.startTime;
+            els.footerLatency.textContent = 'Latency: ' + elapsed + 'ms';
+        }
+    };
+}
+
+async function connectGateway() {
+    try {
+        const client = new GatewayClient({ baseUrl: '${GATEWAY}' });
+        await client.connect();
+        setStatus(true, 'Connected');
+        appendMsg('system', 'Gateway connected. Orchestrator online.');
+        return client;
+    } catch (e) {
+        setStatus(false, 'Gateway unreachable');
+        appendMsg('system', 'Gateway connection failed: ' + e.message);
+        return null;
     }
-    
-    // Purify app.js: The original electron_blank has an external helper dependency we must strip.
-    // The Bible demands "full Node.js access in the renderer via nodeIntegration: true".
-    const appJsPath = path.join(hostDir, 'app', 'js', 'app.js');
-    const pureAppJs = `
-const { app, BrowserWindow, ipcMain } = require('electron');
+}
+
+async function sendIntent(client, text) {
+    if (!text.trim() || state.streaming) return;
+
+    state.history.push({ role: 'user', content: text });
+    appendMsg('human', text);
+    els.input.value = '';
+    els.input.disabled = true;
+    state.streaming = true;
+    state.startTime = Date.now();
+
+    const bubble = createStreamingBubble();
+
+    try {
+        for await (const chunk of client.streamChatIterable({
+            model: 'qwen-chat',
+            messages: state.history,
+            temperature: 0.2,
+            max_tokens: 4096,
+        })) {
+            if (chunk.type === 'delta') {
+                bubble.append(chunk.content);
+            } else if (chunk.type === 'done') {
+                if (chunk.usage) {
+                    state.tokens += chunk.usage.total_tokens || 0;
+                    els.footerTokens.textContent = 'Tokens: ' + state.tokens;
+                }
+                // Save assistant response to history
+                const fullText = bubble.el.textContent;
+                state.history.push({ role: 'assistant', content: fullText });
+                bubble.finish();
+            } else if (chunk.type === 'error') {
+                bubble.el.className = 'msg error';
+                bubble.el.textContent = 'Error: ' + chunk.error;
+                bubble.finish();
+            }
+        }
+    } catch (e) {
+        bubble.el.className = 'msg error';
+        bubble.el.textContent = 'Stream error: ' + e.message;
+        bubble.finish();
+    }
+}
+
+// Initialize
+(async () => {
+    // Wait for NUI to be ready
+    await new Promise(r => {
+        if (document.readyState === 'complete') r();
+        else window.addEventListener('load', r);
+    });
+
+    appendMsg('system', 'nForge Matrix initializing...');
+
+    const client = await connectGateway();
+
+    if (client) {
+        els.send.querySelector('button').addEventListener('click', () => {
+            sendIntent(client, els.input.value);
+        });
+
+        els.input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendIntent(client, els.input.value);
+            }
+        });
+
+        els.abort.querySelector('button').addEventListener('click', () => {
+            if (state.streaming && client._currentIterableStream) {
+                client._currentIterableStream.cancel();
+                state.streaming = false;
+                els.input.disabled = false;
+                appendMsg('system', 'Stream aborted.');
+            }
+        });
+
+        els.input.focus();
+    }
+})();
+`);
+}
+
+// ============================================================================
+// PHASE 2.5: MAIN PROCESS (IPC BRIDGE)
+// ============================================================================
+function writeMainProcess() {
+    const appJs = path.join(HOST, 'app', 'js', 'app.js');
+    writeFile(appJs, `const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 
-// The Swarm writes raw, deterministic execution paths. No external helpers.
 function createWindow() {
     const win = new BrowserWindow({
-        width: 1200,
-        height: 800,
+        width: 1400,
+        height: 900,
         webPreferences: {
             nodeIntegration: true,
-            contextIsolation: false
-        }
+            contextIsolation: false,
+        },
     });
 
     win.loadFile(path.join(__dirname, '..', 'index.html'));
-    
-    // Setup IPC Bridge for Phase B Internalization
-    ipcMain.handle('gateway:send', async (event, payload) => {
+
+    // IPC Bridge - Phase A placeholder, Phase B internalization target
+    ipcMain.handle('gateway:send', async (_evt, payload) => {
         return { status: 'phase_a_placeholder' };
     });
-    
-    ipcMain.handle('ngdb:query', async (event, query) => {
-        // const nGDB = require('../lib/nGDB');
-        // return nGDB.query(query);
-        return { status: 'not_implemented' };
+
+    ipcMain.handle('fs:read', async (_evt, filePath) => {
+        const fs = require('fs');
+        try {
+            return { ok: true, content: fs.readFileSync(filePath, 'utf-8') };
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('fs:write', async (_evt, filePath, content) => {
+        const fs = require('fs');
+        try {
+            fs.mkdirSync(path.dirname(filePath), { recursive: true });
+            fs.writeFileSync(filePath, content, 'utf-8');
+            return { ok: true };
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('fs:list', async (_evt, dirPath) => {
+        const fs = require('fs');
+        try {
+            const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+            return {
+                ok: true,
+                files: entries.map(e => ({
+                    name: e.name,
+                    isDirectory: e.isDirectory(),
+                })),
+            };
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
     });
 }
 
-app.whenReady().then(() => {
-    createWindow();
-    
-    app.on('activate', () => {
-        if (BrowserWindow.getAllWindows().length === 0) createWindow();
-    });
-});
+app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
 });
-`;
-    fs.writeFileSync(appJsPath, pureAppJs);
-    
-    console.log("-> [OK] Shell skeleton copied and purified.");
-    
-    // 2.2 THE BRAIN (Phase A - External WebSocket)
-    console.log("\n[2.2] Wiring the Brain (LLM-Gateway-Chat SDK)...");
-    const sdkSrc = path.join(contracts['LLM-Gateway-Chat'].path, 'chat');
-    const sdkDest = path.join(hostDir, 'app', 'chat-sdk');
-    copyDir(sdkSrc, sdkDest);
-    console.log("-> [OK] Gateway Client SDK wired.");
-    
-    // 2.3 THE MEMORY
-    console.log("\n[2.3] Injecting Memory (nGDB)...");
-    // Placeholder to inject nGDB module or SDK when structure is finalized
-    console.log("-> [~] (Placeholder) nGDB embedded.");
-    
-    // 2.4 THE VISION
-    console.log("\n[2.4] Mounting Vision (nIndexer)...");
-    // Placeholder 
-    console.log("-> [~] (Placeholder) nIndexer embedded.");
-    
-    // 2.5 THE FACE
-    console.log("\n[2.5] Attaching the Face (nui_wc2)...");
-    const nuiSrc = path.join(contracts['nui_wc2'].path, 'NUI');
-    const nuiDest = path.join(hostDir, 'app', 'NUI');
-    copyDir(nuiSrc, nuiDest);
-    console.log("-> [OK] nui_wc2 mounted.");
-    
-    console.log("\n-> [SUCCESS] Phase 2 physical assembly complete.\n");
+`);
 }
 
-async function installDependencies() {
-    console.log("--- PHASE 2.7: DEPENDENCIES ---");
-    console.log("-> Installing npm dependencies in ./host...");
+// ============================================================================
+// PHASE 2.6: DEPENDENCIES
+// ============================================================================
+async function installDeps() {
+    log('--- PHASE 2.6: DEPS ---');
+    log('  Installing...');
     return new Promise((resolve, reject) => {
-        const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-        const npm = spawn(npmCmd, ['install'], { cwd: hostDir, stdio: 'inherit', shell: true });
-        npm.on('close', (code) => {
-            if (code !== 0) {
-                reject(new Error(`[FATAL] npm install failed with code ${code}`));
-            } else {
-                console.log("\n-> [OK] Dependencies installed.\n");
-                resolve();
-            }
+        const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        const proc = spawn(npm, ['install'], { cwd: HOST, stdio: 'inherit', shell: true });
+        proc.on('close', code => {
+            if (code !== 0) reject(new Error(`npm install failed (${code})`));
+            else { log('  Done.\n'); resolve(); }
         });
     });
 }
 
-// ----------------------------------------------------------------------------
-// PHASE 3: THE METAMORPHOSIS (HANDOFF)
-// ----------------------------------------------------------------------------
-function persistState(contracts, gatewayHealth) {
-    console.log("--- PERSISTING GENESIS STATE ---");
-    
+// ============================================================================
+// PHASE 3: METAMORPHOSIS
+// ============================================================================
+function persistState(brain) {
+    log('--- PHASE 3: STATE ---');
     let commit = 'unknown';
-    try { commit = execSync('git rev-parse HEAD', { encoding: 'utf-8' }).trim(); } catch(e){}
-    
+    try { commit = execSync('git rev-parse HEAD', { encoding: 'utf-8' }).trim(); } catch {}
+
     const state = {
         version: '1.0.0',
         timestamp: new Date().toISOString(),
-        primitives: Object.fromEntries(
-            Object.entries(contracts).map(([name, c]) => [name, { verified: true }])
-        ),
-        gateway: {
-            url: GATEWAY_URL,
-            phase: 'A (External REST/WS)',
-            availableModels: gatewayHealth?.models || []
-        },
-        genesisCommit: commit
+        gateway: { url: GATEWAY, phase: 'A', models: brain?.ids || [] },
+        commit,
     };
-    
-    fs.writeFileSync(
-        path.join(hostDir, 'genesis.state.json'),
-        JSON.stringify(state, null, 2)
-    );
-    console.log("-> [OK] State persisted to ./host/genesis.state.json");
-    console.log("-> The Host inherits memory.\n");
+    fs.writeFileSync(path.join(HOST, 'genesis.state.json'), JSON.stringify(state, null, 2));
+    log('  Persisted.\n');
 }
 
 function igniteHost() {
-    console.log("--- PHASE 3: THE METAMORPHOSIS ---");
-    console.log("Genesis Protocol complete.");
-    console.log("Spawning nForge...\n");
-    console.log("(Genesis Seed will terminate in 3 seconds. Watch the Matrix load.)\n");
-    
+    log('--- PHASE 3: IGNITION ---');
+    log('nForge Assembly Complete.\n');
+    log('Seed terminates in 3 seconds. Watch the Matrix load.\n');
+
     setTimeout(() => {
-        const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-        const nForge = spawn(npmCmd, ['start'], {
-            cwd: hostDir,
+        const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        const host = spawn(npm, ['start'], {
+            cwd: HOST,
             detached: true,
             stdio: 'ignore',
-            shell: true
+            shell: true,
         });
-        
-        nForge.unref();
-        
-        console.log(`-> nForge is alive. PID: ${nForge.pid}`);
-        console.log("-> Farewell, Seed.");
+        host.unref();
+        log(`nForge alive. PID: ${host.pid}`);
+        log('Farewell, Seed.');
         process.exit(0);
     }, 3000);
 }
 
-// ----------------------------------------------------------------------------
-// BOOTSTRAP ORCHESTRATOR
-// ----------------------------------------------------------------------------
+// ============================================================================
+// BOOTSTRAP
+// ============================================================================
+function log(m) { console.log(m); }
+function fatal(m) { console.error(`[FATAL] ${m}`); process.exit(1); }
+
 async function bootstrap() {
     try {
         initSeed();
-        
         const contracts = runSurvey();
-        const brainHealth = await testBrainConnection();
-        
-        await assembleHost(contracts);
-        await installDependencies();
-        
-        persistState(contracts, brainHealth);
+        const brain = await verifyBrain();
+        assemble(contracts);
+        await installDeps();
+        persistState(brain);
         igniteHost();
-        
-    } catch (err) {
-        console.error("\n[FATAL] Genesis Aborted.");
-        console.error(err.message);
-        process.exit(1);
+    } catch (e) {
+        fatal(e.message);
     }
 }
 

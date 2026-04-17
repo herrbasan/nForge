@@ -4,7 +4,7 @@
   "description": "Blank Electron Project",
   "main": "app/js/app.js",
   "scripts": {
-    "start": "electron-forge start",
+    "start": "node start.js",
     "package": "electron-forge package",
     "dist": "electron-builder",
     "make": "electron-forge make",
@@ -39,6 +39,6 @@
     "@electron-forge/maker-rpm": "^7.11.1",
     "@electron-forge/maker-squirrel": "^7.11.1",
     "@electron-forge/maker-zip": "^7.11.1",
-    "electron": "^41.1.1"
+    "electron": "^30.0.0"
   }
 }
