@@ -209,7 +209,7 @@ async function main() {
     // Verify-only milestones (Phase 2)
     if (ms.type === 'verify') {
       const preCommit = snapshot(`pre-${ms.id}`);
-      const passed = await verify(ms.verify_cmds, ROOT);
+      const passed = await verify(ms.verify_cmds, ROOT, { env: { ...process.env, NFORGE_TARGET_DIR: HOST } });
       if (!passed) {
         rollback(preCommit);
         fatal(`Verification failed for ${ms.id}. Rollback complete. Halt.`);
@@ -246,7 +246,7 @@ async function main() {
           fatal(`Kimi exited but marker not found for ${ms.id}. Rollback complete. Halt.`);
         }
 
-        const passed = await verify(ms.verify_cmds, tempDir);
+        const passed = await verify(ms.verify_cmds, ROOT, { env: { ...process.env, NFORGE_TARGET_DIR: tempDir } });
         if (!passed) {
           cleanup(tempDir);
           rollback(preCommit);

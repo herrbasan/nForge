@@ -2,7 +2,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
-const hostDir = path.join(__dirname, '..', '..', 'host');
+const hostDir = process.env.NFORGE_TARGET_DIR || path.join(__dirname, '..', '..', 'host');
 const resultFile = path.join(hostDir, 'ipc_result.txt');
 const electronBin = path.join(hostDir, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.cmd' : 'electron');
 
