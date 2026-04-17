@@ -35,39 +35,52 @@ Software teams fail when they pretend they aren't making trade-offs. You cannot 
 
 ---
 
-## Book II: The Architecture (The Standalone Host)
+## Book II: The Forge & The Swarm
 
-The foundation relies exclusively on user-owned, zero-dependency, local repositories. We construct a standalone Electron application using pure IPC to bypass network fragility.
+There are two distinct entities in the nForge universe. Confusing them is how the previous attempt died.
 
-All primitive building blocks are linked as **git submodules under `/modules`**:
-- `modules/electron_blank`
-- `modules/nui_wc2`
-- `modules/LLM-Gateway`
-- `modules/LLM-Gateway-Chat`
-- `modules/nIndexer`
-- `modules/nGDB`
-- `modules/mcp_server`
+### 1. The Forge
+The **Forge** is the self-building command-line infrastructure. It is a set of Node.js scripts, verification harnesses, and prompt pipelines that run on the bare metal of the developer machine. The Forge does not have a GUI. It does not need Electron. It is the compiler that compiles the compiler.
 
-> **Proof of Work:** It must be noted that all of these primitive tools in the [herrbasan GitHub repository](https://github.com/herrbasan?tab=repositories) have *already* been built adhering strictly to these Deterministic Mind principles, and they were written entirely by LLMs.
+The Forge's immediate purpose is to:
+*   Bootstrap its own tooling (`genesis.js`, test runners, build orchestrators).
+*   Invoke LLMs via the Gateway to generate, review, and patch code.
+*   Verify every change with machine-checkable tests.
+*   Rollback failures automatically.
+*   Eventually produce the **Swarm Host**.
+
+The Forge is what the human runs when they type `node genesis.js`.
+
+### 2. The Swarm
+The **Swarm** is the eventual autonomous product that the Forge builds. It is a standalone desktop application (the *Host*) capable of self-modification, multi-agent deliberation, and long-term memory. The Swarm is the nervous system described in Book VI. It is what looks out of the Electron window and decides it can do better.
+
+The Swarm is **not** the goal of Genesis. The Forge is the goal of Genesis. The Swarm is the goal of the Forge.
+
+### The Primitives (Reference Building Blocks)
+The following repositories are **available tools** the Forge may use when constructing the Swarm. They are not submodules; they are not dependencies. They are a palette the Forge can paint from:
+
+*   **`electron_blank`** — Deterministic Mind-aligned Electron boilerplate. The recommended starting point for the Swarm Host. It can be downloaded as a release asset from https://github.com/herrbasan/electron_blank/releases (the release already bundles `nui_wc2`).
+*   **`nui_wc2`** — Native Web Components UI framework.
+*   **`LLM-Gateway`** — Gateway server logic (for future Phase B internalization).
+*   **`LLM-Gateway-Chat`** — Gateway client SDK and chat UI reference.
+*   **`nIndexer`** — Local workspace indexing engine.
+*   **`nGDB`** — Embedded document and vector database engine.
+*   **`mcp_server`** — MCP tool server reference implementation.
+
+> **Proof of Work:** All of these primitive tools in the [herrbasan GitHub repository](https://github.com/herrbasan?tab=repositories) have *already* been built adhering strictly to these Deterministic Mind principles, and they were written entirely by LLMs.
 >
-> **Important:** These submodules are **reference building blocks**. Most will be adapted, stripped, or rewritten by the Swarm to fit the nForge host architecture. They are not plug-and-play dependencies.
+> **Important:** These are **reference building blocks**. The Forge may copy, strip, or rewrite them to fit the Swarm architecture. They are not plug-and-play dependencies.
 
-### The Primitives (The Elements)
-1. **The Shell (`modules/electron_blank`):** Our Deterministic Mind-aligned Electron boilerplate. Vanilla JS everywhere, main process only bootstraps, full Node.js access in the renderer via `nodeIntegration: true`.
-2. **The Face (`modules/nui_wc2`):** Our native Web Components UI framework.
-3. **The Intelligence (`LLM Gateway`):** *Phased.* Initially, the host connects to the **running external LLM Gateway** at `192.168.0.100:3400` via WebSocket, using the `GatewayClient` SDK from `modules/LLM-Gateway-Chat`. Eventually, the Gateway server logic from `modules/LLM-Gateway` will be internalized into the Electron host and communication will flip to **pure IPC**, eliminating the network stack entirely.
-4. **The Memory (`modules/nGDB`):** Our embedded document and vector database engine. `nDB` is currently unavailable; `nGDB` (which wraps `nVDB`) serves as the sole persistence primitive for session history, prompt caches, and long-term architectural memory.
-5. **The Vision (`modules/nIndexer`):** A blazing-fast local workspace indexing engine. It will be embedded in the host to parse target projects.
+### The Gateway Contract
+The Forge connects to the **running external LLM Gateway** at `192.168.0.100:3400` via WebSocket. This allows the Forge's scripts to use LLMs for code generation and review long before the Swarm Host exists.
 
-### The Gateway Evolution (External WS → Internal IPC)
-The bootstrap does not block on missing server source. The connection strategy is explicitly two-phase:
-*   **Phase A (Now):** The renderer imports `chat/js/client-sdk.js` from `LLM Gateway Chat` and opens a WebSocket to `ws://192.168.0.100:3400/v1/realtime`. The `GatewayClient` handles JSON-RPC `chat.create`, `chat.append`, and streaming `chat.delta` events.
-*   **Phase B (Later):** The Gateway server code is copied into the Electron main process. `GatewayClient` is adapted to emit over IPC instead of WebSocket. The external server dependency is removed.
+*   **Phase A (Now):** The Forge (and later the Swarm) connects to the external Gateway using a WebSocket client.
+*   **Phase B (Later):** The Swarm may internalize the Gateway server logic into its own Electron main process, flipping communication to pure IPC.
 
 This phased approach respects the "Design Failures Away" maxim: we start with a working, verified external gateway rather than fighting integration bugs during the bootstrap.
 
 ### True Self-Modification (Autopoiesis)
-Because the host is our own application with native filesystem access, the Swarm can generate patches for its own renderer UI, server logic, and main process. The Swarm evolves its own runtime. Failed patches are rolled back via git; successful patches become the new baseline.
+Once the Swarm Host is alive, it has native filesystem access. It can generate patches for its own renderer, main process, and server logic. The Swarm evolves its own runtime. Failed patches are rolled back via git; successful patches become the new baseline. The Forge is the forge; the Swarm is the sword that reforges itself.
 
 ---
 
@@ -107,6 +120,8 @@ A pool of 2+ LLM endpoints operating without global system prompts. They iterate
     *   `badkid-llama-chat` (Gemma 4)
     *   `fatten-llama-chat` (Qwen 3.5)
 
+> **Fleeting Memory:** `qwen-chat` carries a 1M token context window. The Forge can use it as transient, high-bandwidth working memory—dumping large file trees, previous deliberation logs, or checkpoint diffs directly into a prompt without the cost and latency of database round-trips. What it remembers evaporates when the context closes, but while the window is open, it is the fastest memory layer available.
+
 ### 3. The Deliberation Loop & Rollback Strategy
 1. **Task Assignment → Expert Deliberation → Orchestrator Review**
 2. **Recovery-First Philosophy:** If logic drifts or output is flawed, **Rollback is preferred over fixing.** Fixing introduces defensive patterns and band-aids. Discard the failure (via Git checkout), craft a new context, and try again from a clean slate.
@@ -115,39 +130,51 @@ A pool of 2+ LLM endpoints operating without global system prompts. They iterate
 
 ## Book V: The Genesis Protocol
 
-The process by which a bare-metal Node script (`genesis.js`) instantiates the full stand-alone Electron architecture. Executed by the Orchestrator.
+The process by which a bare-metal Node script (`genesis.js`) builds **The Forge** — a command-line orchestrator that can later construct the Swarm Host.
 
 ### Phase 0: The Seed
 We start in an empty directory with the bare minimum: `genesis.js` (The Spark), `package.json` (minimal deps), and `/docs` (This Bible/The Matrix).
 The human runs: `node genesis.js`
 
-### Phase 1: The Survey & Contract Validation
-The Orchestrator crawls the physical directories under `modules/` (`electron_blank`, `nui_wc2`, `LLM-Gateway`, `LLM-Gateway-Chat`, `nGDB`, `nIndexer`, `mcp_server`). It generates **Interface Contracts** detailing initialization sequences and WebSocket/IPC boundaries. The Human Architect approves the plan.
+### Phase 1: The Survey
+The Forge validates its environment:
+*   `node`, `git`, and `kimi` (Kimi Code CLI) are installed.
+*   The external LLM Gateway at `192.168.0.100:3400` is reachable.
+*   Reference repositories are noted but not cloned unless needed.
 
-### Phase 2: The Incremental Crucible (Assembly)
-The Orchestrator writes the permanent physical host application by chaining incremental, verifiable milestones in the `./host` directory:
-1. **The Body:** Scaffold from `modules/electron_blank`. *Boot, verify Electron process life, kill.*
-2. **The Brain:** Wire the **external LLM Gateway** via WebSocket. *Import `client-sdk.js` from `modules/LLM-Gateway-Chat`, send `chat.create` ping, verify JSON-RPC response, kill connection.*
-3. **The Memory:** Inject `nGDB` from `modules/nGDB`. *Initialize an in-memory or disk-backed store, perform local CRUD, verify state, kill.*
-4. **The Vision:** Inject `nIndexer` from `modules/nIndexer`. *Setup dummy workspace, index, retrieve, verify, kill.*
-5. **The Face:** Mount `nui_wc2` from `modules/nui_wc2`. *Load DOM, wire web components to the Gateway client, verify render, kill.*
-6. **The Bridge:** Establish the **IPC skeleton** in `electron_blank`'s main process. *Even though the Gateway is currently external, the IPC channel must be ready for Phase B internalization.*
+### Phase 2: The Forge Crucible
+The Forge assembles itself as a set of verifiable scripts in the `./forge` directory:
+1. **The Anvil:** A download/fetch script that can pull release assets (e.g., `electron_blank`) from GitHub.
+2. **The Tongs:** A test-harness runner. It can launch a command, assert exit code 0, capture stdout/stderr, and kill the process.
+3. **The Furnace:** A prompt pipeline. It crafts structured prompts for `kimi --print`, parses the JSONL output, and extracts file modifications.
+4. **The Quench:** A rollback engine. On verification failure, it restores the pre-change git state and retries with amended context.
 
-### Phase 3: The Metamorphosis
-Once all isolated verification loops pass, the Swarm writes final validation scripts and runs `npm test`. If passed, `genesis.js` relinquishes command:
+Each of these components is built, verified, and committed before the next begins.
+
+### Phase 3: Building the Swarm Host
+Once the Forge is operational, it uses itself to construct the Swarm Host in the `./host` directory:
+1. **The Body:** Download `electron_blank` release and scaffold the Electron shell. *Boot, verify Electron process life, kill.*
+2. **The Brain:** Wire the external LLM Gateway via WebSocket. *Import or write a Gateway client, send `chat.create` ping, verify JSON-RPC response, kill connection.*
+3. **The Memory:** Inject a persistence layer. *Initialize a store, perform local CRUD, verify state, kill.*
+4. **The Vision:** Inject a code indexer. *Setup dummy workspace, index, retrieve, verify, kill.*
+5. **The Face:** Mount the UI layer. *Load DOM, wire components to the Gateway client, verify render, kill.*
+6. **The Bridge:** Establish the IPC skeleton in the main process. *Renderer invokes main, main responds, assertion passes, kill.*
+
+### Phase 4: The Metamorphosis
+Once all isolated verification loops pass, the Forge runs `npm test` in `./host`. If passed, `genesis.js` relinquishes command:
 ```javascript
 const { spawn } = require('child_process');
-// Boot the newly forged Electron host
+// Boot the newly forged Swarm Host
 const nForge = spawn('npm', ['start'], { cwd: './host' });
 
-// Pass the active deliberation context to the new host via nGDB
+// Pass the active deliberation context to the new host
 persistState(currentState);
 
 // Shed the cocoon
 console.log("nForge Assembly Complete. Terminating Seed.");
 process.exit(0); // The Seed is exhausted.
 ```
-A native desktop window opens. **nForge is alive.**
+A native desktop window opens. **The Swarm is alive.**
 
 ---
 

@@ -1,2 +1,5 @@
 node_modules/
-host/node_modules/
+_Archive/
+genesis.log.jsonl
+genesis.state.json
+genesis.plan.md
